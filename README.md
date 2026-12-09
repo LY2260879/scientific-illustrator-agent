@@ -283,3 +283,7 @@ No open-source license has been selected yet. Public repository visibility does 
 - [Adobe Illustrator scripting documentation](https://helpx.adobe.com/illustrator/using/scripting.html)
 - [Skill entry point](SKILL.md)
 - [Input modes and text preservation](docs/input_modes.md)
+
+## Star History
+
+[![Star History Chart](https://api.star-history.com/svg?repos=LY2260879/scientific-illustrator-agent&type=Date)](https://www.star-history.com/#LY2260879/scientific-illustrator-agent&Date)

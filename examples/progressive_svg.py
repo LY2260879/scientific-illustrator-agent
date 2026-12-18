@@ -114,14 +114,16 @@ def verify_svg_geometry(client, prepared):
                 trace_candidates=len(geometry['candidates']))
 
 
-def export_png(client: IllustratorClient, path: Path) -> None:
+def export_png(client: IllustratorClient, path: Path, *, scale: int = 100) -> None:
     """Capture the actual cumulative artboard without altering vector objects."""
-    script = '''(function(path) {
+    if type(scale) is not int or not 1 <= scale <= 400:
+        raise ValueError('PNG scale must be an integer between 1 and 400 percent')
+    script = '''(function(path,scale) {
         var f=new File(path); if(f.exists) throw new Error('Output exists');
         var o=new ExportOptionsPNG24(); o.antiAliasing=true; o.transparency=false;
-        o.artBoardClipping=true; o.horizontalScale=100; o.verticalScale=100;
+        o.artBoardClipping=true; o.horizontalScale=scale; o.verticalScale=scale;
         app.activeDocument.exportFile(f,ExportType.PNG24,o); return 'OK';
-    })(DATA);'''.replace('DATA',jsx_literal(path.as_posix()))
+    })(DATA);'''.replace('DATA',jsx_literal(path.as_posix())+','+str(scale))
     client.execute_jsx(script)
     if not path.is_file() or not path.stat().st_size:
         raise RuntimeError('PNG export missing')
@@ -157,6 +159,7 @@ def main() -> int:
     parser.add_argument('--mode',choices=['progressive','instant'],default='progressive')
     parser.add_argument('--duration',type=float,help='Target construction seconds; excludes initial import and final save')
     parser.add_argument('--validate-only',action='store_true')
+    parser.add_argument('--delivery-plan',type=Path,help='Verify the saved AI and write delivery-audit.json')
     args=parser.parse_args()
     delay=resolve_delay(args.speed,args.delay_ms)
     if args.duration is not None and not 1 <= args.duration <= 3600:
@@ -249,6 +252,10 @@ def main() -> int:
                 mode=args.mode,target_seconds=args.duration,actual_construction_seconds=actual_duration,**geometry)
     (directory/'process.json').write_text(json.dumps(report,indent=2),encoding='utf-8')
     print(f'Saved: {directory}',flush=True)
+    if args.delivery_plan:
+        from verify_delivery import run_delivery
+        bindings = {f'SCIUNIT{i:05d}': ['svg_vector_import'] for i in range(units)}
+        return run_delivery(directory/'progressive.ai',args.delivery_plan,entry='svg',bindings=bindings)
     return 0
 
 

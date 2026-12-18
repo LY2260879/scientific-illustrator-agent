@@ -57,6 +57,18 @@ python examples/swarm_draw.py --scene-json "D:/artwork/scene.json" --output-dir 
 
 输出中的 `commands.jsx` 可以通过 `Illustrator.Application.DoJavaScriptFile` 执行，在新文档中重建整幅图。Python 入口同时驱动桌面的光标动画。
 
+## 正式交付
+
+需要同时保留演示与可编辑科研图时，给原生 Artwork 或 SVG 复制模式传入 `--delivery-plan`，并用 `verify_delivery.py check` 检查 `swarm.ai` 的回执。Artwork 和普通入口共享准备结构、能力证据和交付审计。运行记录保存波次实际提交顺序、组件与端口映射；正式作业检测到用户切换绘制文档时停止。取消、波次未完成或原生核验失败不会产生正式回执。
+
+```powershell
+python examples/verify_delivery.py plan plan.json --scene scene.json
+python examples/swarm_draw.py --scene-json scene.json --output-dir outputs/formal_swarm --cursors 6 --duration 20 --delivery-plan plan.json
+python examples/verify_delivery.py check outputs/formal_swarm/swarm.ai plan.json
+```
+
+SVG 复制模式使用 `entry: "svg"`。SVG 显隐模式仍作为轻量演示，提供正式计划时以 `REVIEW_REQUIRED` 结束，待重开等价验证支持后再作为正式入口。 [交付契约](delivery_audit.md)
+
 ### 箭头轮廓与原生描边样式
 
 每支箭头使用一个对象 ID。坐标单位为点，纵坐标向下。下面的曲线示例指定了控制柄、箭头深度和基线全宽。

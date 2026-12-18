@@ -8,3 +8,4 @@
 | 多行标签被拆开 | 读回类型、内容、行距、字体和对齐。重开 AI，删除及恢复分隔符，确认标签数量不变。[桌面回归](../../../tests/test_projected_artwork_integration.py) |
 | 完整边框旁仍可选中碎边，或连续曲线被拆段 | 按最小充分对象表达原则检查每个轮廓的对象数。普通矩形框应为四锚点闭合路径。确认描摹残片的语义归属并检查边带覆盖。重开后单独移动轮廓，查验原位残留并核对独立科学标记。[语义几何验收](../../semantic_geometry.md) · [回归](../../../tests/test_svg_geometry.py) |
 | 图形难以继续编辑 | 确认稳定 ID、父组、原生对象类型、可编辑性与路径开闭。[原生检查](../../../src/illustrator/jsx/verify_occlusion.jsx) |
+| 读取 Illustrator 堆叠索引返回内部错误 | 使用父容器的成员枚举和实际前后遮挡探针。组的 `zOrderPosition` 在复杂文档中可能失败。交付验收只编辑临时副本。[交付审计](../../delivery_audit.md) |

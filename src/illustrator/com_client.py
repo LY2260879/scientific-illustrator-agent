@@ -14,6 +14,7 @@ import threading
 import time
 from pathlib import Path
 from typing import Any, Optional
+from uuid import uuid4
 
 LOGGER = logging.getLogger(__name__)
 
@@ -21,10 +22,47 @@ LOGGER = logging.getLogger(__name__)
 class IllustratorError(RuntimeError):
     """Actionable failure in the local Illustrator bridge."""
 
+    def __init__(self, message, *, code='ILLUSTRATOR_OPERATION_FAILED', native_number=None):
+        super().__init__(message)
+        self.code = code
+        self.native_number = native_number
+
 
 def jsx_literal(value: Any) -> str:
     """Encode data as ES3-compatible literals, including Unicode and paths."""
     return json.dumps(value, ensure_ascii=True, allow_nan=False)
+
+
+def save_ai(execute, destination):
+    """Save the active document selected by a caller's owned execution guard."""
+    destination = Path(destination).expanduser().resolve()
+    if destination.suffix.lower() != '.ai':
+        raise ValueError("Save destination must have an .ai extension")
+    if destination.exists():
+        raise FileExistsError(f"Refusing to overwrite: {destination}")
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    result = execute(
+        "(function () { var target = new File(" + jsx_literal(destination.as_posix()) + ");"
+        "if (target.exists) return 'EXISTS';"
+        "var options = new IllustratorSaveOptions(); options.pdfCompatible = true;"
+        "var previous = app.userInteractionLevel;"
+        "try { app.userInteractionLevel = UserInteractionLevel.DONTDISPLAYALERTS;"
+        "app.activeDocument.saveAs(target, options); return 'OK'; }"
+        "catch (error) { return 'ERROR|' + error.number + '|' + error.message; }"
+        "finally { app.userInteractionLevel = previous; } }());"
+    )
+    if result == 'EXISTS':
+        raise FileExistsError(f"Refusing to overwrite: {destination}")
+    if result != 'OK':
+        failure = result.split('|',2)
+        numbered = len(failure)==3 and failure[0]=='ERROR'
+        detail = f"Illustrator error {failure[1]}: {failure[2]}" if numbered else result
+        number = int(failure[1]) if numbered and failure[1].lstrip('-').isdigit() else None
+        raise IllustratorError(f"AI save failed for {destination}: {detail}",
+                               code='ILLUSTRATOR_SAVE_FAILED',native_number=number)
+    if not destination.is_file() or destination.stat().st_size==0:
+        raise IllustratorError(f"saveAs returned but output is absent/empty: {destination}",code='ILLUSTRATOR_SAVE_FAILED')
+    return destination
 
 
 def describe_com_error(exc: Exception) -> str:
@@ -51,6 +89,7 @@ class IllustratorClient:
         self._document: Any = None
         self._pythoncom: Any = None
         self._thread_id: Optional[int] = None
+        self._active_guard = None
 
     def _check_thread(self) -> None:
         if self._thread_id is not None and self._thread_id != threading.get_ident():
@@ -62,12 +101,12 @@ class IllustratorClient:
         if self._app is not None:
             return self
         if sys.platform != "win32":
-            raise IllustratorError("Illustrator COM requires Windows and a local desktop session.")
+            raise IllustratorError("Illustrator COM requires Windows and a local desktop session.",code='DESKTOP_SESSION_UNAVAILABLE')
         try:
             import pythoncom
             import win32com.client
         except ImportError as exc:
-            raise IllustratorError("pywin32 is missing: run python -m pip install -r requirements.txt") from exc
+            raise IllustratorError("pywin32 is missing: run python -m pip install -r requirements.txt",code='COM_CONNECTION_FAILED') from exc
         try:
             pythoncom.CoInitialize()
             self._pythoncom = pythoncom
@@ -76,7 +115,7 @@ class IllustratorClient:
             LOGGER.info("Connected to Illustrator %s", self.get_version())
         except Exception as exc:
             self.disconnect()
-            raise IllustratorError(f"Cannot connect to Illustrator: {describe_com_error(exc)}") from exc
+            raise IllustratorError(f"Cannot connect to Illustrator: {describe_com_error(exc)}",code='COM_CONNECTION_FAILED') from exc
         return self
 
     def disconnect(self) -> None:
@@ -119,7 +158,11 @@ class IllustratorClient:
             if owned_document:
                 if self._document is None:
                     raise IllustratorError("Create a new owned document before drawing or saving.")
-                self._document.Activate()
+                if self._active_guard is None:
+                    self._document.Activate()
+                else:
+                    script = ("if(!app.documents.length||app.activeDocument!==$.global["+
+                              jsx_literal(self._active_guard)+"])throw Error('SCI_DOCUMENT_CHANGED');\n"+script)
             result = str(app.DoJavaScript(script))
             LOGGER.info("DoJavaScript succeeded in %.3fs; result=%s", time.perf_counter() - started, result)
             return result
@@ -129,8 +172,24 @@ class IllustratorClient:
             LOGGER.exception("DoJavaScript failed after %.3fs", time.perf_counter() - started)
             raise IllustratorError(
                 "DoJavaScript unavailable or execution failed. Check scripting support, JSX syntax/API and modal dialogs. "
-                + describe_com_error(exc)
+                + describe_com_error(exc),
+                code=('ILLUSTRATOR_DOCUMENT_CHANGED' if 'SCI_DOCUMENT_CHANGED' in str(exc) else
+                      'ILLUSTRATOR_PARM' if '1346458189' in str(exc) or "('PARM')" in str(exc)
+                      else 'ILLUSTRATOR_JSX_FAILED')
             ) from exc
+
+    def lock_active_document(self) -> None:
+        """For interactive sessions that must stop when the user switches documents."""
+        if self._active_guard is not None:
+            raise IllustratorError('An active-document guard already exists')
+        key = 'SCI_ACTIVE_'+uuid4().hex
+        self.execute_jsx('$.global['+jsx_literal(key)+']=app.activeDocument; "active guard";')
+        self._active_guard = key
+
+    def release_active_document(self) -> None:
+        if self._active_guard is not None:
+            key, self._active_guard = self._active_guard, None
+            self.execute_jsx('delete $.global['+jsx_literal(key)+']; "guard released";',owned_document=False)
 
     def create_document(self, width: float = 520, height: float = 300) -> Any:
         """Create a fresh RGB document in points and retain its COM reference."""
@@ -156,21 +215,7 @@ class IllustratorClient:
 
     def save_document(self, path: Path) -> Path:
         """Save owned artwork to a new .ai path; refuse existing destinations."""
-        destination = Path(path).expanduser().resolve()
-        if destination.suffix.lower() != ".ai":
-            raise ValueError("Save destination must have an .ai extension")
-        if destination.exists():
-            raise FileExistsError(f"Refusing to overwrite: {destination}")
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        self.execute_jsx(
-            "(function () { var target = new File(" + jsx_literal(destination.as_posix()) + ");"
-            "if (target.exists) throw new Error('Destination already exists');"
-            "var options = new IllustratorSaveOptions(); options.pdfCompatible = true;"
-            "app.activeDocument.saveAs(target, options); return target.fsName; }());"
-        )
-        if not destination.is_file() or destination.stat().st_size == 0:
-            raise IllustratorError(f"saveAs returned but output is absent/empty: {destination}")
-        return destination
+        return save_ai(self.execute_jsx,path)
 
     def health_check(self) -> dict[str, Any]:
         """Check version and read-only scripting connectivity."""

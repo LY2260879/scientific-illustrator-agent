@@ -1,33 +1,103 @@
 """A bounded client for render jobs. The child owns COM, never the desktop app."""
 from __future__ import annotations
 import multiprocessing as mp
+import logging
 from pathlib import Path
 import sys
 
 from illustrator.com_client import IllustratorClient, IllustratorError
 
+LOGGER = logging.getLogger(__name__)
+
+
+def _desktop_identity():
+    """The worker must be on the current input desktop, not an isolated desktop."""
+    import ctypes
+    from ctypes import wintypes
+
+    kernel, user = ctypes.windll.kernel32, ctypes.windll.user32
+    kernel.ProcessIdToSessionId.argtypes = [wintypes.DWORD,ctypes.POINTER(wintypes.DWORD)]
+    session = wintypes.DWORD()
+    if not kernel.ProcessIdToSessionId(kernel.GetCurrentProcessId(),ctypes.byref(session)) or not session.value:
+        raise IllustratorError('Illustrator requires a non-service Windows desktop session.',code='DESKTOP_SESSION_UNAVAILABLE')
+    user.GetThreadDesktop.argtypes = [wintypes.DWORD]
+    user.GetThreadDesktop.restype = wintypes.HANDLE
+    user.GetProcessWindowStation.restype = wintypes.HANDLE
+    user.OpenInputDesktop.argtypes = [wintypes.DWORD,wintypes.BOOL,wintypes.DWORD]
+    user.OpenInputDesktop.restype = wintypes.HANDLE
+    user.CloseDesktop.argtypes = [wintypes.HANDLE]
+    user.GetUserObjectInformationW.argtypes = [wintypes.HANDLE,ctypes.c_int,ctypes.c_void_p,wintypes.DWORD,
+                                             ctypes.POINTER(wintypes.DWORD)]
+
+    def name(handle):
+        value = ctypes.create_unicode_buffer(256)
+        needed = wintypes.DWORD()
+        if not handle or not user.GetUserObjectInformationW(handle,2,value,ctypes.sizeof(value),ctypes.byref(needed)):
+            raise IllustratorError('Cannot identify the Windows input or current thread desktop.',code='DESKTOP_SESSION_UNAVAILABLE')
+        return value.value
+
+    station = name(user.GetProcessWindowStation())
+    if station.casefold()!='winsta0':
+        raise IllustratorError(f'Illustrator requires an interactive window station (current={station!r}).',
+                               code='DESKTOP_SESSION_UNAVAILABLE')
+    current = name(user.GetThreadDesktop(kernel.GetCurrentThreadId()))
+    active = user.OpenInputDesktop(0,False,1)  # DESKTOP_READOBJECTS
+    try:
+        input_name = name(active)
+    finally:
+        if active:
+            user.CloseDesktop(active)  # The current-thread handle is borrowed.
+    if current.casefold()!=input_name.casefold():
+        raise IllustratorError(f'Illustrator requires the interactive input desktop (session {session.value}; '
+                               f'current={current!r}, input={input_name!r}).',code='DESKTOP_SESSION_UNAVAILABLE')
+    return {'session':session.value,'window_station':station,'desktop':current}
+
 
 def _check_window():
     if sys.platform != 'win32':
-        return
+        raise IllustratorError('Illustrator desktop validation requires interactive Windows.',code='DESKTOP_SESSION_UNAVAILABLE')
+    import pywintypes
     import win32gui
     import ctypes
+
+    identity = _desktop_identity()
     hung = ctypes.windll.user32.IsHungAppWindow
     hung.argtypes = [ctypes.c_void_p]
     windows = []
     def collect(hwnd, _):
-        if win32gui.GetClassName(hwnd).lower() == 'illustrator':
-            windows.append(hwnd)
-    win32gui.EnumWindows(collect, None)
+        try:
+            if win32gui.GetClassName(hwnd).lower() == 'illustrator':
+                windows.append(hwnd)
+        except pywintypes.error as exc:
+            if exc.winerror!=1400:  # window closed during enumeration
+                raise
+        return True
+
+    try:
+        win32gui.EnumWindows(collect, None)
+    except pywintypes.error as exc:
+        if exc.winerror not in (0,126) or getattr(exc,'funcname',None) != 'EnumWindows':
+            raise IllustratorError(f'Cannot inspect Illustrator windows: {exc}',code='DESKTOP_WINDOW_CHECK_FAILED') from exc
+        # A bounded COM readiness check remains mandatory on the proven input desktop.
+        LOGGER.warning('EnumWindows unavailable on the input desktop; relying on bounded COM: %s',exc)
+        return {**identity,'window_check':'degraded','windows_error':exc.winerror}
     if any(hung(hwnd) for hwnd in windows):
-        raise IllustratorError('Illustrator is unresponsive. No drawing request was submitted.')
+        raise IllustratorError('Illustrator is unresponsive. No drawing request was submitted.',code='DESKTOP_WINDOW_UNRESPONSIVE')
+    return {**identity,'window_check':'enumerated','illustrator_windows':len(windows)}
+
+
+def _failure(exc):
+    result = {'code':getattr(exc,'code','ILLUSTRATOR_OPERATION_FAILED'),'message':str(exc)}
+    if getattr(exc,'native_number',None) is not None:
+        result['native_number'] = exc.native_number
+    return result
 
 
 def _serve(channel):
     try:
-        _check_window()
+        desktop = _check_window()
         with IllustratorClient() as client:
-            channel.send((True, client.get_version()))
+            channel.send((True, {'version':client.get_version(),'desktop':desktop}))
             while True:
                 method, args, kwargs = channel.recv()
                 if method == 'disconnect':
@@ -39,12 +109,12 @@ def _serve(channel):
                         result = None  # The document reference stays in this apartment.
                     channel.send((True, result))
                 except Exception as exc:
-                    channel.send((False, str(exc)))
+                    channel.send((False, _failure(exc)))
     except (EOFError, BrokenPipeError):
         pass
     except Exception as exc:
         try:
-            channel.send((None, str(exc)))
+            channel.send((None, _failure(exc)))
         except (EOFError, OSError):
             pass
     finally:
@@ -58,6 +128,7 @@ class GuardedIllustratorClient:
         self.worker = worker
         self.process = self.channel = None
         self.version = None
+        self.desktop_probe = None
 
     @property
     def available(self):
@@ -70,7 +141,11 @@ class GuardedIllustratorClient:
         self.process.start()
         child.close()
         try:
-            self.version = self._receive('connect')
+            ready = self._receive('connect')
+            if isinstance(ready,dict):
+                self.version, self.desktop_probe = ready['version'], ready['desktop']
+            else:
+                self.version = ready
         except BaseException:
             self._stop()
             raise
@@ -91,14 +166,17 @@ class GuardedIllustratorClient:
             if not self.channel.poll(self.timeout):
                 self._stop()
                 raise IllustratorError(f'Illustrator timed out during {operation} after {self.timeout}s. '
-                                       'This client is stopped. Illustrator may still be processing the last request.')
+                                       'This client is stopped. Illustrator may still be processing the last request.',
+                                       code='COM_CONNECTION_TIMEOUT' if operation=='connect' else 'ILLUSTRATOR_COMMAND_TIMEOUT')
             ok, value = self.channel.recv()
         except (EOFError, OSError) as exc:
             self._stop()
-            raise IllustratorError(f'Illustrator worker disconnected during {operation}') from exc
+            raise IllustratorError(f'Illustrator worker disconnected during {operation}',code='ILLUSTRATOR_WORKER_DISCONNECTED') from exc
         if ok is None:
             self._stop()
         if not ok:
+            if isinstance(value,dict):
+                raise IllustratorError(value['message'],code=value['code'],native_number=value.get('native_number'))
             raise IllustratorError(value)
         return value
 
@@ -114,6 +192,12 @@ class GuardedIllustratorClient:
 
     def create_document(self,*args):
         self._call('create_document',*args)
+
+    def lock_active_document(self):
+        self._call('lock_active_document')
+
+    def release_active_document(self):
+        self._call('release_active_document')
 
     def execute_jsx(self,script,*,owned_document=True):
         return self._call('execute_jsx',script,owned_document=owned_document)

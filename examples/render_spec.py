@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import logging
 import sys
 from datetime import datetime
@@ -22,6 +23,7 @@ def main() -> int:
     parser.add_argument("--output", type=Path)
     parser.add_argument("--validate-only", action="store_true")
     parser.add_argument("--debug", action="store_true")
+    parser.add_argument("--delivery-plan", type=Path, help="Verify saved AI and write delivery-audit.json")
     args = parser.parse_args()
     (ROOT / "logs").mkdir(exist_ok=True)
     logging.basicConfig(level=logging.DEBUG if args.debug else logging.INFO,
@@ -35,7 +37,22 @@ def main() -> int:
             print(f"Valid: mode={spec.mode}; canvas={scene['width']} x {scene['height']} pt")
             return 0
         output = args.output or ROOT / "outputs" / f"{args.spec.stem}_{datetime.now():%Y%m%d_%H%M%S_%f}.ai"
-        print(render_figure_spec(spec, output), flush=True)
+        result = render_figure_spec(spec, output)
+        print(result, flush=True)
+        if args.delivery_plan:
+            from verify_delivery import run_delivery
+            from layout.base import compute_layout
+            observed = json.loads(Path(result['registry']).read_text(encoding='utf-8'))['observed_objects']
+            heads = {'SCI_EDGE_'+edge['id'] for edge in compute_layout(spec)['edges'] if edge['style']['head']}
+            bindings = {}
+            for name, kind in observed.items():
+                if kind == 'TextFrame':
+                    bindings[name] = ['native_text']
+                elif name.startswith('SCI_NODE_'):
+                    bindings[name] = ['native_primitives']
+                elif name.startswith('SCI_EDGE_'):
+                    bindings[name] = ['geometric_arrows' if name in heads else 'native_primitives']
+            return run_delivery(Path(result['ai']), args.delivery_plan, entry='figure_spec', bindings=bindings)
         return 0
     except Exception:
         logging.exception("Figure render failed")

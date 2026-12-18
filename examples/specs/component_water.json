@@ -1,0 +1,47 @@
+{
+  "width": 640, "height": 346,
+  "camera": {"eye": [4, -9, 6], "target": [0, 0, 0], "center": [260, 220], "scale": 34},
+  "components": {
+    "definitions": {
+      "vessel": {
+        "kind": "cylinder_shell",
+        "params": {
+          "origin": [-4.8, 0, 0], "axis": [0, 0, 1], "radius": 1.0, "height": 2.7,
+          "wall_fill": "#607F99", "cap_fill": "#B8D2DC"
+        }
+      },
+      "distribution": {
+        "kind": "sphere_array",
+        "params": {
+          "origin": [3.5, 2.4, 0.6], "radius": 0.22, "fill": "#73A5BF",
+          "counts": [3, 3, 1], "basis": [[0.64, 0, 0], [0, 0.65, 0], [0, 0, 0.6]],
+          "site_fills": {"site_2_2_0": "#326D91"}
+        }
+      }
+    },
+    "instances": [
+      {
+        "id": "Column", "definition": "vessel", "layer": "Illustration",
+        "overrides": {
+          "wall_stops": [{"offset": 0, "color": "#527490"}, {"offset": 53, "color": "#A7C6D7"}, {"offset": 100, "color": "#5A7C93"}]
+        }
+      },
+      {
+        "id": "Basin", "definition": "vessel", "layer": "Illustration",
+        "overrides": {
+          "origin": [-0.5, 0.2, 0], "height": 0.95, "radius": 1.55, "inner_radius": 1.29,
+          "wall_fill": "#507E91", "cap_fill": "#B9D4D8", "interior_fill": "#65A7BC"
+        }
+      },
+      {"id": "Upstream", "definition": "distribution", "layer": "Illustration"},
+      {
+        "id": "Downstream", "definition": "distribution", "layer": "Illustration",
+        "overrides": {"origin": [6.6, 2.8, 0.6], "radius": 0.16, "fill": "#ADC4CE"}
+      }
+    ]
+  },
+  "items": [
+    {"id": "Leader", "kind": "path", "closed": true, "layer": "Illustration", "points": [[385, 181], [472, 181], [472, 189], [385, 189]], "fill": "#BF7440"}
+  ],
+  "occlusions": [{"back": "Upstream", "front": "Leader"}]
+}

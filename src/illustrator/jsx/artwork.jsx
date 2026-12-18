@@ -1,16 +1,23 @@
 // Ordered vector scene renderer for complex reference artwork. ES3 / Illustrator 2020+.
 function renderArtwork(scene) {
-    var doc = app.activeDocument, prior = app.coordinateSystem, current = "start";
+    var doc = app.activeDocument, prior = app.coordinateSystem, current = "start", stage = "";
     var layers = {}, groups = {}, textCount = 0, warnings = [];
     function color(hex) {
         var c = new RGBColor();
         c.red = parseInt(hex.substr(1,2),16); c.green = parseInt(hex.substr(3,2),16); c.blue = parseInt(hex.substr(5,2),16);
         return c;
     }
-    function gradientFill(spec, id, item) {
+    function gradientFill(spec, id, item, board) {
         var gradient = doc.gradients.add();
-        gradient.name = 'SCI_GRADIENT_' + id;
-        gradient.type = GradientType.LINEAR;
+        var linearName = 'SCI_GRADIENT_' + id;
+        // ExtendScript can mis-evaluate nested ternaries; the limit is 31 characters.
+        if (spec.type === 'radial') {
+            gradient.name = 'SCI_RADIAL_' + doc.gradients.length;
+            gradient.type = GradientType.RADIAL;
+        } else {
+            gradient.name = linearName.length <= 31 ? linearName : 'SCI_LINEAR_' + doc.gradients.length;
+            gradient.type = GradientType.LINEAR;
+        }
         while (gradient.gradientStops.length < spec.stops.length) gradient.gradientStops.add();
         for (var i = 0; i < spec.stops.length; i++) {
             var input = spec.stops[i], stop = gradient.gradientStops[i];
@@ -19,21 +26,107 @@ function renderArtwork(scene) {
             stop.opacity = input.opacity === undefined ? 100 : input.opacity;
             stop.midPoint = 50;
         }
-        var dx = spec.end[0] - spec.start[0], dy = spec.start[1] - spec.end[1];
         var paint = new GradientColor();
         paint.gradient = gradient;
         item.fillColor = paint;
+        if (spec.type === 'radial') {
+            var bounds = item.geometricBounds;
+            var x = board[0] + spec.center[0] - (bounds[0] + bounds[2])/2;
+            var y = board[1] - spec.center[1] - (bounds[1] + bounds[3])/2;
+            // Prime the gradient first so Illustrator honors the geometry-only return.
+            item.translate(x, y);
+            try { item.fillColor = paint; }
+            finally { item.translate(-x, -y, true, false, false, false); }
+            return;
+        }
+        var dx = spec.end[0] - spec.start[0], dy = spec.start[1] - spec.end[1];
         // Illustrator 2022 ignores GradientColor.angle/matrix assignments.
         // Rotate the native gradient only, retaining the path geometry.
         var angle = Math.atan2(dy, dx) * 180 / Math.PI;
         if (angle) item.rotate(angle, false, false, true, false, Transformation.CENTER);
     }
+    function makeText(parent,o,position,board,strictFont) {
+        stage = "text creation";
+        var frame = parent.textFrames.pointText(position);
+        frame.name = "SCI_TEXT_"+o.id;
+        if (frame.parent !== parent) frame.move(parent,ElementPlacement.PLACEATBEGINNING);
+        frame.contents = nativeTextContents(o.text);
+        app.redraw();
+        stage = "first font size";
+        frame.textRange.characterAttributes.size = o.size;
+        stage = "font selection "+o.font;
+        var fontApplied = applyNativeTextFont(frame,o.font);
+        if (!fontApplied && strictFont) throw Error("Requested font unavailable while recovering PARM: "+o.font);
+        stage = "text fill";
+        frame.textRange.characterAttributes.fillColor = color(o.fill);
+        stage = "paragraph styling";
+        applyNativeParagraphLayout(frame,o.leading,o.paragraph_align);
+        stage = "run styling";
+        for (var r = 0; o.runs && r < o.runs.length; r++) {
+            var run = o.runs[r];
+            for (var c = run.start; c < run.start + run.length; c++) {
+                if (run.color) frame.characters[c].characterAttributes.fillColor = color(run.color);
+                if (run.size) frame.characters[c].characterAttributes.size = run.size;
+                if (run.shift) frame.characters[c].characterAttributes.baselineShift = run.shift;
+            }
+        }
+        stage = "text layout";
+        if (o.rotation) frame.rotate(o.rotation);
+        if (!scene.defer_redraw) app.redraw();
+        var width = frame.width, height = frame.height;
+        frame.left = board[0] + o.x + (o.align === "left" ? 0 : (o.width - width) / 2);
+        frame.top = board[1] - o.y - (o.height - height) / 2;
+        verifyNativeTextFrame(frame,o.text);
+        if (!fontApplied) warnings.push("Font fallback: "+o.font);
+        if (width > o.width + 1 || height > o.height + 1)
+            warnings.push("Text box exceeded: " + o.id + " " + width.toFixed(1) + "x" + height.toFixed(1));
+        return frame;
+    }
+    function startText(parent,o,position,board) {
+        try { return makeText(parent,o,position,board,false); }
+        catch (first) {
+            var state=scene.session_key ? $.global[scene.session_key] : null;
+            if (!state || state.textRecovery.length || !/1346458189|\bPARM\b/i.test(String(first)) ||
+                !app.documents.length || app.activeDocument!==doc || parent.pageItems.length!==1) throw first;
+            var partial=parent.pageItems[0];
+            if (partial.typename!=="TextFrame" || partial.name!=="SCI_TEXT_"+o.id) throw first;
+            var event={object:o.id,stage:stage,original:String(first),status:"attempted"};
+            state.textRecovery.push(event);
+            try {
+                app.redraw();
+                if (app.textFonts.getByName(o.font).name!==o.font)
+                    throw Error("Requested font is not ready");
+                partial.remove();
+                if (parent.pageItems.length) throw Error("Text slot is not empty");
+                var frame=makeText(parent,o,position,board,true);
+                if (frame.textRange.characterAttributes.textFont.name!==o.font)
+                    throw Error("Recovered font could not be verified");
+                event.status="rebuilt";
+                return frame;
+            } catch (second) {
+                event.status="failed";
+                event.final=String(second);
+                throw Error("PARM first: "+event.original+"; recovery: "+event.final);
+            }
+        }
+    }
     try {
         app.coordinateSystem = CoordinateSystem.DOCUMENTCOORDINATESYSTEM;
         var b = doc.artboards[0].artboardRect;
         function xy(p) { return [b[0] + p[0], b[1] - p[1]]; }
+        function setPath(item, spec, closed) {
+            var points = [], p;
+            for (p = 0; p < spec.points.length; p++) points.push(xy(spec.points[p]));
+            item.setEntirePath(points); item.closed = closed;
+            if (!spec.handles) return;
+            for (p = 0; p < points.length; p++) {
+                var knot = item.pathPoints[p], handles = spec.handles[p];
+                knot.leftDirection = xy(handles.left || spec.points[p]);
+                knot.rightDirection = xy(handles.right || spec.points[p]);
+            }
+        }
         for (var i = 0; i < scene.items.length; i++) {
-            var o = scene.items[i]; current = o.id;
+            var o = scene.items[i]; current = o.id; stage = "";
             if (!layers[o.layer]) {
                 try { layers[o.layer] = doc.layers.getByName(o.layer); }
                 catch (missingLayer) { layers[o.layer] = doc.layers.add(); layers[o.layer].name = o.layer; }
@@ -53,29 +146,7 @@ function renderArtwork(scene) {
             }
             var item;
             if (o.kind === "text") {
-                item = createNativeTextFrame(doc,parent,"SCI_TEXT_" + o.id,o.text,xy([o.x,o.y]));
-                item.textRange.characterAttributes.size = o.size;
-                try { item.textRange.characterAttributes.textFont = app.textFonts.getByName(o.font); }
-                catch (fontError) { warnings.push("Font fallback: " + o.font); }
-                item.textRange.characterAttributes.fillColor = color(o.fill);
-                applyNativeParagraphLayout(item,o.leading,o.paragraph_align);
-                if (o.runs) {
-                    for (var r = 0; r < o.runs.length; r++) {
-                        var run = o.runs[r];
-                        for (var c = run.start; c < run.start + run.length; c++) {
-                            if (run.color) item.characters[c].characterAttributes.fillColor = color(run.color);
-                            if (run.size) item.characters[c].characterAttributes.size = run.size;
-                            if (run.shift) item.characters[c].characterAttributes.baselineShift = run.shift;
-                        }
-                    }
-                }
-                if (o.rotation) item.rotate(o.rotation);
-                if (!scene.defer_redraw) app.redraw();
-                if (item.width > o.width + 1 || item.height > o.height + 1)
-                    warnings.push("Text box exceeded: " + o.id + " " + item.width.toFixed(1) + "x" + item.height.toFixed(1));
-                item.left = b[0] + o.x + (o.align === "left" ? 0 : (o.width - item.width) / 2);
-                item.top = b[1] - o.y - (o.height - item.height) / 2;
-                verifyNativeTextFrame(item,o.text);
+                item = startText(parent,o,xy([o.x,o.y]),b);
                 textCount++;
             } else {
                 var prototype=null;
@@ -86,7 +157,16 @@ function renderArtwork(scene) {
                     item=drawArrowGeometry(parent,o.id,o.geometry,xy,color(o.stroke),o.stroke_width,o.dash);
                     if(o.attempt_native) warnings.push('Geometric triangle heads: '+o.id);
                 } else {
-                    if (o.kind === "ellipse") item = parent.pathItems.ellipse(b[1]-o.y,b[0]+o.x,o.width,o.height);
+                    var paintItem;
+                    if (o.hole) {
+                        item = parent.compoundPathItems.add();
+                        paintItem = item.pathItems.add();
+                        setPath(paintItem, o, true);
+                        var inner = item.pathItems.add();
+                        setPath(inner, o.hole, true);
+                        paintItem.evenodd = true;
+                        inner.evenodd = true;
+                    } else if (o.kind === "ellipse") item = parent.pathItems.ellipse(b[1]-o.y,b[0]+o.x,o.width,o.height);
                     else if (o.kind === "rect") {
                         if (o.radius) item = parent.pathItems.roundedRectangle(b[1]-o.y,b[0]+o.x,o.width,o.height,o.radius,o.radius);
                         else item = parent.pathItems.rectangle(b[1]-o.y,b[0]+o.x,o.width,o.height);
@@ -94,22 +174,20 @@ function renderArtwork(scene) {
                         if (prototype) {
                             item=prototype.duplicate(parent,ElementPlacement.PLACEATBEGINNING); item.hidden=false;
                         } else item=parent.pathItems.add();
-                        var points = [];
-                        for (var p = 0; p < o.points.length; p++) points.push(xy(o.points[p]));
-                        item.setEntirePath(points); item.closed = !!o.closed;
-                        if (o.handles) {
-                            for (p=0;p<points.length;p++) {
-                                var knot=item.pathPoints[p], handles=o.handles[p];
-                                knot.leftDirection=xy(handles.left || o.points[p]);
-                                knot.rightDirection=xy(handles.right || o.points[p]);
-                            }
-                        }
+                        setPath(item, o, !!o.closed);
                     }
                     item.name = "SCI_PATH_" + o.id;
-                    item.filled = !!o.fill; if (o.fill) item.fillColor = color(o.fill);
-                    if (o.gradient) { item.filled = true; gradientFill(o.gradient, o.id, item); }
-                    item.stroked = !!o.stroke; if (o.stroke) { item.strokeColor = color(o.stroke); item.strokeWidth = o.stroke_width; }
-                    if (o.dash) item.strokeDashes = o.dash;
+                    if (!o.hole) paintItem = item;
+                    paintItem.filled = !!o.fill; if (o.fill) paintItem.fillColor = color(o.fill);
+                    if (o.gradient) {
+                        stage = "gradient fill";
+                        paintItem.filled = true;
+                        gradientFill(o.gradient, o.id, paintItem, b);
+                        stage = "";
+                    }
+                    paintItem.stroked = !!o.stroke;
+                    if (o.stroke) { paintItem.strokeColor = color(o.stroke); paintItem.strokeWidth = o.stroke_width; }
+                    if (o.dash) paintItem.strokeDashes = o.dash;
                 }
             }
             if (o.opacity !== undefined) item.opacity = o.opacity;
@@ -122,6 +200,7 @@ function renderArtwork(scene) {
         else {
             if (doc.textFrames.length !== expectedText) throw new Error("Unexpected split text frames");
             for (var k = 0; k < doc.pageItems.length; k++) {
+                if (doc.pageItems[k].parent.typename === "CompoundPathItem") continue;
                 if (doc.pageItems[k].typename !== "GroupItem") leafCount++;
                 if (doc.pageItems[k].typename === "RasterItem" || doc.pageItems[k].typename === "PlacedItem") rasterCount++;
             }
@@ -129,6 +208,6 @@ function renderArtwork(scene) {
         if (leafCount !== expectedTotal || rasterCount !== 0) throw new Error("Object count or raster validation failed");
         app.redraw();
         return "OK|" + leafCount + "|" + expectedText + "|" + warnings.join("; ");
-    } catch (e) { return "ERROR|" + current + "|line " + e.line + ": " + e.message; }
+    } catch (e) { return "ERROR|" + current + "|line " + e.line + ": " + e.message + (stage ? " [" + stage + "]" : ""); }
     finally { app.coordinateSystem = prior; }
 }

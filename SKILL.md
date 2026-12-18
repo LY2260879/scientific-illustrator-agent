@@ -1,17 +1,29 @@
 ---
 name: scientific-illustrator-agent
-description: Create editable scientific diagrams in desktop Adobe Illustrator through Python and Windows COM. Use for reference reconstruction, projected 3D solids and arrows, native multiline labels, or optional multi-cursor drawing on Windows.
+description: Create and verify editable scientific diagrams in Adobe Illustrator on Windows via Python and COM. Use for reference reconstruction, projected vessels, particle arrays and lattices, connected equipment, native labels and arrows, and multi-cursor demonstrations.
 ---
 
 # Scientific Illustrator Agent
 
-Development build based on 0.4.0. Resolve relative paths against this skill directory. Native rendering uses the bundled Python CLI and a locally installed Illustrator on Windows. Desktop validation uses Illustrator 2022.
+Version 0.5.0. Resolve relative paths against this skill directory. Native rendering uses the bundled Python CLI and a locally installed Illustrator on Windows. Desktop validation uses Illustrator 2022.
 
 ## Prepare
 
 Use an available Windows Python 3.9+ with pywin32, Pydantic and Pillow. If dependencies are missing, create a local virtual environment and install `requirements.txt`; do not replace the user's global Python packages. See `README.md` for installation and COM troubleshooting.
 
 Run `python "<skill-directory>/examples/hello_illustrator.py" --connect-only` to check Illustrator. COM Dispatch can start Illustrator automatically. This does not guarantee the window is foreground. Never terminate Illustrator or repeatedly retry a failed mutation.
+
+## Plan and verify formal AI deliveries
+
+Before drawing, run `python examples/verify_delivery.py catalog` from the Skill directory and select existing capabilities for the planned objects. For complex references identify each independently editable entity and part, the expected edit operations, protected scientific features, and foreground occluders. Prefer existing Artwork and FigureSpec geometry or a supported vector import. Record the reason and source evidence for any alternate route. Use local contour tracing only where the planned part needs it. An explanation in the plan cannot waive verification or clear a review finding.
+
+For Artwork, assess the science before assigning primitive types. For example, ask whether a round vessel has a supported orthographic projection, whether sites are equal-radius and disjoint in model space, and whether a routed line can follow two observed surface ports as one cubic. Discover dependencies and examples with `catalog --capability component_connections`. Run `recommend FACTS.json` on the observations and retain them as `capability_facts` in the scene. Reuse a component only if the compatible representation preserves scientific details and editing needs. Mark uncertain projection, depth, or ports as uncertain. Use a precise supported exclusion code and source evidence for a justified alternative. Review is required when the authored geometry independently indicates a likely omitted candidate. [Assessment fields and examples](docs/artwork_geometry.md#capability-preflight)
+
+Validate the plan with `python examples/verify_delivery.py plan <plan.json>`. Use `--delivery-plan <plan.json>` with `render_artwork.py`, `swarm_draw.py`, `render_spec.py` or `progressive_svg.py` to record actual renderer capabilities and verify the saved AI. For external generation routes such as custom Python or JSX, run `python examples/verify_delivery.py verify <artwork.ai> <plan.json>` on the final saved document. The same verifier reopens a disposable copy and records the native mapping and editing evidence. See [the plan and delivery contract](docs/delivery_audit.md).
+
+Use `plan PLAN.json --scene SCENE.json` to preflight formal Artwork before opening Illustrator. Repair a closed path with a repeated first anchor before execution. Check cross-part occlusions and use `--delivery-plan` with `swarm_draw.py` for a formal native or SVG-copy presentation. The imported SVG reveal mode can produce a demonstration and carries a review status when a final audit is requested. Use a lightweight path when the request is only for a draft or demonstration.
+
+Report a formal delivery only when `python examples/verify_delivery.py check <artwork.ai> <plan.json>` accepts the verifier-generated `delivery-audit.json`. For Artwork and native swarm jobs append `--scene <original-source.json>` to check source identity, component parameters, port references and runtime bindings. Preserve that original input alongside the plan, audit and AI. Swarm's emitted `scene.json` contains flattened drawing commands. Resolve `REVIEW_REQUIRED` findings with object-specific evidence or revised construction and rerun verification. Report a draft if real desktop evidence or a passing audit is unavailable.
 
 ## Overlapping objects and projected 3D references
 
@@ -20,6 +32,10 @@ For overlapping scientific objects, inspect the global projection and junctions 
 Use `examples/render_artwork.py` for structured native Artwork scenes or `examples/swarm_draw.py --scene-json` for a requested swarm. Inspect native object ancestry and anchors, compare the preview to the reference at both hidden and visible locations, and revise the evidence or ordering when they differ. Use the basic FigureSpec route below for conventional node-and-edge diagrams.
 
 For a solid straight or circular-bend arrow or a cuboid, use the optional Artwork `solids` field and one shared camera. Use a model-space origin, direction, normal and dimensions. Declare supported whole-object front/back relations and retain the original JSON to regenerate at another view. Inspect the preview and temporarily hide a foreground object to check the complete paths behind it. See [the 3D and text contract](docs/artwork_geometry.md) and [the tested case library](docs/knowledge/README.md).
+
+For repeated projected circular shells, equal-radius sphere clusters or lattices, use Artwork `components` with a shared orthographic camera. Keep model parameters in the reusable definition, give each instance a stable ID and change dimensions, positions or colors in its `overrides`. Map the instance or its independently edited leaves in the existing delivery plan. Preserve source-specific particle counts and measured geometry. See [the parameter and edit contract](docs/artwork_geometry.md#parameterized-components).
+
+For pipes between these component instances, declare surface ports and use `components.connections` so projected endpoints and tangents follow parameter changes. For outlines or lighting, use native component strokes and radial fills on the existing paths. Inspect the rendered connections and run the same saved-AI delivery checks. See [component ports and connections](docs/artwork_geometry.md#component-ports-and-connections).
 
 ## Minimum Sufficient Object Representation
 

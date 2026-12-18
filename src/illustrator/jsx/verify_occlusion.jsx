@@ -3,7 +3,7 @@
     var d=app.activeDocument, byName={}, board=d.artboards[0].artboardRect;
     for(var j=0;j<d.pageItems.length;j++){
         var item=d.pageItems[j];
-        if(item.typename!=='GroupItem') byName[item.name]=item;
+        if(item.typename!=='GroupItem' && item.parent.typename!=='CompoundPathItem') byName[item.name]=item;
     }
     function ancestry(item){
         var chain=[];
@@ -15,6 +15,23 @@
         if(!item || item.typename!=='Document')throw Error('Invalid object ancestry');
         return chain;
     }
+    function verifyPath(leaf, spec, name) {
+        if(leaf.typename!=='PathItem' || leaf.closed!==spec.closed || leaf.pathPoints.length!==spec.points.length)
+            throw Error('Lost complete path: '+name);
+        for(var p=0;p<spec.points.length;p++){
+            var a=leaf.pathPoints[p].anchor, xy=spec.points[p];
+            if(Math.abs(a[0]-board[0]-xy[0])>.015 || Math.abs(board[1]-a[1]-xy[1])>.015)
+                throw Error('Anchor changed: '+name+' #'+p);
+            if(spec.handles){
+                var sides=['left','right'];
+                for(var s=0;s<2;s++){
+                    var side=sides[s], want=spec.handles[p][side] || xy, actual=leaf.pathPoints[p][side+'Direction'];
+                    if(Math.abs(actual[0]-board[0]-want[0])>.015 || Math.abs(board[1]-actual[1]-want[1])>.015)
+                        throw Error('Bezier handle changed: '+name+' #'+p);
+                }
+            }
+        }
+    }
     var chains={};
     for(var k=0;k<objects.length;k++){
         var spec=objects[k], leaf=byName[spec.name], chain=ancestry(leaf);
@@ -25,23 +42,15 @@
             spec.closed=leaf.closed; spec.points=[]; spec.handles=[];
             for(var n=0;n<knots.length;n++){spec.points.push(knots[n].anchor);spec.handles.push(knots[n]);}
         }
-        if(spec.points){
-            if(leaf.typename!=='PathItem' || leaf.closed!==spec.closed || leaf.pathPoints.length!==spec.points.length)
-                throw Error('Lost complete path: '+spec.name);
-            for(var p=0;p<spec.points.length;p++){
-                var a=leaf.pathPoints[p].anchor, xy=spec.points[p];
-                if(Math.abs(a[0]-board[0]-xy[0])>.015 || Math.abs(board[1]-a[1]-xy[1])>.015)
-                    throw Error('Anchor changed: '+spec.name+' #'+p);
-                if(spec.handles){
-                    var sides=['left','right'];
-                    for(var s=0;s<2;s++){
-                        var side=sides[s], want=spec.handles[p][side] || xy, actual=leaf.pathPoints[p][side+'Direction'];
-                        if(Math.abs(actual[0]-board[0]-want[0])>.015 || Math.abs(board[1]-actual[1]-want[1])>.015)
-                            throw Error('Bezier handle changed: '+spec.name+' #'+p);
-                    }
-                }
-            }
-        }
+        if(spec.hole){
+            if(leaf.typename!=='CompoundPathItem' || leaf.pathItems.length!==2)
+                throw Error('Lost compound path: '+spec.name);
+            spec.hole.closed=true;
+            var first=leaf.pathItems[0], second=leaf.pathItems[1];
+            var outer=first.width>=second.width ? first : second;
+            verifyPath(outer, spec, spec.name);
+            verifyPath(outer===first ? second : first, spec.hole, spec.name+' hole');
+        } else if(spec.points) verifyPath(leaf, spec, spec.name);
         chains[spec.id]=chain;
     }
     for(var r=0;r<relations.length;r++){

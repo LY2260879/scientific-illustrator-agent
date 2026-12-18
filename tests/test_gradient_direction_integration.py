@@ -26,7 +26,9 @@ class GradientDirectionIntegrationTests(unittest.TestCase):
                 colors.reverse()
             if index == 2:
                 start, end = [x, 80], [x + 100, 80]
-            items.append({'id': 'direction_' + str(index), 'kind': 'rect',
+            # The latter IDs share a long prefix; swatch names must remain distinct.
+            ident = 'direction_short' if index == 0 else 'scientific_assembly_direction_' + str(index)
+            items.append({'id': ident, 'kind': 'rect',
                           'layer': 'Gradient regression', 'group': None,
                           'x': x, 'y': 10, 'width': 100, 'height': 140,
                           'fill': '#FFFFFF', 'stroke': None,
@@ -40,6 +42,17 @@ class GradientDirectionIntegrationTests(unittest.TestCase):
             try:
                 script = '(function(){' + template + '\nreturn renderArtwork(' + jsx_literal(scene) + ');})();'
                 self.assertEqual(client.execute_jsx(script), 'OK|3|0|')
+                names = client.execute_jsx('''(function(ids) {
+                    var names=[], doc=app.activeDocument;
+                    for(var i=0;i<ids.length;i++) {
+                        var item=doc.pathItems.getByName('SCI_PATH_'+ids[i]);
+                        names.push(item.fillColor.gradient.name);
+                    }
+                    return names.join('|');
+                })(DATA);'''.replace('DATA', jsx_literal([item['id'] for item in items]))).split('|')
+                self.assertEqual(names[0], 'SCI_GRADIENT_direction_short')
+                self.assertEqual(len(set(names)), 3)
+                self.assertTrue(all(name.startswith('SCI_LINEAR_') and len(name) <= 31 for name in names[1:]))
                 output = Path(directory) / 'directions.png'
                 export = '''(function(path){var o=new ExportOptionsPNG24();
                     o.antiAliasing=true;o.transparency=false;o.artBoardClipping=true;

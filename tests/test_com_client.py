@@ -2,6 +2,7 @@
 
 import json
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import Mock
@@ -34,9 +35,23 @@ class ClientSafetyTests(unittest.TestCase):
     def test_existing_path_refused(self) -> None:
         with self.assertRaises(FileExistsError):
             # Existing directory with .ai suffix also must never be overwritten.
-            import tempfile
             with tempfile.TemporaryDirectory(suffix=".ai") as directory:
                 IllustratorClient().save_document(Path(directory))
+
+    def test_native_save_error_preserves_the_error_number_without_retry(self) -> None:
+        client = IllustratorClient()
+        client.execute_jsx = Mock(return_value="ERROR|8700|the operation was cancelled")
+        with tempfile.TemporaryDirectory() as directory:
+            destination = Path(directory) / "new.ai"
+            with self.assertRaises(IllustratorError) as caught:
+                client.save_document(destination)
+        self.assertEqual(caught.exception.code, "ILLUSTRATOR_SAVE_FAILED")
+        self.assertIn("8700", str(caught.exception))
+        self.assertIn("new.ai", str(caught.exception))
+        client.execute_jsx.assert_called_once()
+        script = client.execute_jsx.call_args.args[0]
+        self.assertIn("DONTDISPLAYALERTS", script)
+        self.assertIn("finally { app.userInteractionLevel = previous; }", script)
 
 
 if __name__ == "__main__":

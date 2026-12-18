@@ -63,10 +63,12 @@ The intermediate specification keeps automatic workflow placement in the layout 
 
 ### Windows source installation
 
-Download and extract the source ZIP from the release page, or clone the version tag. Use the entire source tree as the Skill directory.
+For a published version, download its source ZIP from the release page. To test the code you are viewing, select **Code → Download ZIP** on that branch and extract it. Use the entire source tree as the Skill directory.
+
+To clone the current default branch instead, run the first command below. For a ZIP installation, open PowerShell in the extracted directory and start at the virtual environment step.
 
 ```powershell
-git clone --branch v0.5.0 --depth 1 https://github.com/LY2260879/scientific-illustrator-agent.git
+git clone --depth 1 https://github.com/LY2260879/scientific-illustrator-agent.git
 cd scientific-illustrator-agent
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt

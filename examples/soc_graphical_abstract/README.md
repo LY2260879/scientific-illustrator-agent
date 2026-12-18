@@ -20,11 +20,10 @@ The source filename is `SOC定量（图表摘要）-v8.png`. Its SHA-256 checksu
 ![SOC vector reconstruction](preview.png)
 
 `scene.json` contains 553 primitives, including 60 text blocks, 11 native
-Illustrator gradient fills and 19 native endpoint arrows. Each connecting ribbon
-is a complete path with editable gradient stops. Each arrow is one open path
-using Illustrator's filled triangular preset 7, with per-arrow scaling chosen
-to approximate the reference. Arrowheads, stroke width and endpoint settings
-remain editable in the Stroke panel. The published
+Illustrator gradient fills and 19 triangular arrows. Each connecting ribbon
+is a complete path with editable gradient stops. The current renderer draws
+each solid arrow as one editable closed path. The scene retains the original
+centerline and endpoint dimensions for regeneration. The published
 scene and preview are shared by the project owner as a drawing demonstration.
 The bottom background fades upward from pale blue at the lower edge to white.
 The time-series curves, response curves and decorative textures were visually

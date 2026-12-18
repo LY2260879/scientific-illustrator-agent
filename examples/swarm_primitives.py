@@ -3,10 +3,11 @@ from __future__ import annotations
 
 import json
 import math
+from urllib.parse import unquote
 import re
 from pathlib import Path
 
-from illustrator.com_client import jsx_literal
+from illustrator.com_client import IllustratorError, jsx_literal
 from illustrator.jsx_builder import NATIVE_TEXT
 from layout.occlusion import compile_spatial
 from layout.arrow_geometry import artwork_arrow, split
@@ -36,7 +37,7 @@ INITIALIZE = '''function initializeSwarm(scene,key){
         slots[i]=parent.groupItems.add();
         slots[i].name='SWARM_SLOT'+('00000'+i).slice(-5);
     }
-    $.global[key]={slots:slots};
+    $.global[key]={slots:slots,textRecovery:[]};
     app.executeMenuCommand('fitin'); app.redraw(); return 'ready';
 }'''
 
@@ -65,6 +66,18 @@ def validate_scene(scene):
                 for point in pair.values():
                     if len(point) != 2 or not all(math.isfinite(v) for v in point):
                         raise ValueError('Bezier handles require finite 2D coordinates')
+        if item['kind'] == 'path' and item.get('closed'):
+            validate_closed_edges(item, item['id'])
+        if 'hole' in item:
+            hole = item['hole']
+            if (item['kind'] != 'path' or not item.get('closed') or item.get('gradient')
+                    or not isinstance(hole, dict) or set(hole) != {'points', 'handles'}
+                    or len(hole['points']) < 3 or len(hole['points']) != len(hole['handles'])):
+                raise ValueError('A compound path needs one closed hole with matching handles and solid paint')
+            validate_closed_edges(hole, item['id'] + ' hole')
+            for point in item_trace(dict(hole, kind='path', closed=True)):
+                if not all(math.isfinite(value) for value in point):
+                    raise ValueError('Hole coordinates must be finite')
         for point in item_trace(item):
             if not all(math.isfinite(value) for value in point):
                 raise ValueError('Primitive coordinates must be finite')
@@ -85,15 +98,40 @@ def validate_scene(scene):
     json.dumps(scene, allow_nan=False)
 
 
+def validate_closed_edges(path, label):
+    points = [tuple(point) for point in path['points']]
+    if points[0] == points[-1]:
+        raise ValueError(f'{label}: closed path repeats its first anchor')
+    handles = path.get('handles') or [{} for _ in points]
+    for index, (start, end) in enumerate(zip(points, points[1:])):
+        if (start == end and tuple(handles[index].get('right', start)) == start and
+                tuple(handles[index+1].get('left', end)) == end):
+            raise ValueError(f'{label}: zero-length closed path edge at anchor {index}')
+
+
 def validate_gradient(item):
     if item['kind'] == 'text':
         raise ValueError('Gradient fills require a shape primitive')
     gradient = item['gradient']
-    start, end = gradient['start'], gradient['end']
-    if len(start) != 2 or len(end) != 2 or not all(math.isfinite(v) for v in start + end):
-        raise ValueError('Gradient start and end require two finite coordinates')
-    if math.dist(start, end) <= 0:
-        raise ValueError('Gradient start and end must differ')
+    mode = gradient.get('type', 'linear')
+    if mode == 'radial':
+        center = gradient.get('center')
+        if (item['kind'] != 'ellipse' or item['width'] <= 0
+                or not math.isclose(item['width'], item['height'], rel_tol=1e-8)
+                or not isinstance(center, (list, tuple)) or len(center) != 2
+                or not all(type(value) in (int, float) and math.isfinite(value) for value in center)):
+            raise ValueError('Radial gradients require a circle and a finite focus')
+        r = item['width']/2
+        if math.dist(center, (item['x']+r,item['y']+r)) >= r:
+            raise ValueError('Radial gradient focus must be inside the circle')
+    elif mode == 'linear':
+        start, end = gradient['start'], gradient['end']
+        if len(start) != 2 or len(end) != 2 or not all(math.isfinite(v) for v in start + end):
+            raise ValueError('Gradient start and end require two finite coordinates')
+        if math.dist(start, end) <= 0:
+            raise ValueError('Gradient start and end must differ')
+    else:
+        raise ValueError('Unknown gradient type')
     stops = gradient['stops']
     if len(stops) < 2:
         raise ValueError('A gradient requires at least two stops')
@@ -247,8 +285,24 @@ def draw_primitive_wave(client, scene, key, indices, completed, texts):
     script = '$.global[' + jsx_literal(key) + '].draw(' + jsx_literal(indices) + ');'
     result = client.execute_jsx(script)
     if not result.startswith(f'OK|{completed}|{texts}|'):
+        if '1346458189' in result or "('PARM')" in result:
+            raise IllustratorError(result, code='ILLUSTRATOR_PARM')
         raise RuntimeError(result)
     return result.split('|', 3)[3]
+
+
+def text_recovery_events(client,key):
+    payload = client.execute_jsx(r"""(function(key){
+        var events=$.global[key].textRecovery,out=[];
+        for(var i=0;i<events.length;i++){
+            var e=events[i], row=[e.object,e.stage,e.status,e.original,e.final||''];
+            for(var j=0;j<row.length;j++)row[j]=encodeURIComponent(row[j]);
+            out.push(row.join('|'));
+        }
+        return out.join('\n');
+    })(KEY);""".replace('KEY',jsx_literal(key)))
+    return [dict(zip(('object','stage','status','original','final'),map(unquote,row.split('|'))))
+            for row in payload.splitlines() if row]
 
 
 def verify_scene(client, scene):
@@ -259,9 +313,11 @@ def verify_scene(client, scene):
     arrows = {item['id']: prepare_arrow(item) for item in scene['items'] if item['kind']=='arrow'}
     basic_shapes = {'SCI_PATH_' + item['id']: 8 if item.get('radius') and item['kind']=='rect' else 4
                     for item in scene['items'] if item['kind'] in ('rect','ellipse')}
-    script = '''(function(expected,gradients,arrows,basicShapes){
+    compounds = ['SCI_PATH_' + item['id'] for item in scene['items'] if 'hole' in item]
+    script = '''(function(expected,gradients,arrows,basicShapes,compounds){
         NATIVE_TEXT
-        var doc=app.activeDocument, seen={}, leaves=0, heads={}, nativeCount=0, geometryCount=0;
+        var doc=app.activeDocument, seen={}, leaves=0, heads={}, nativeCount=0, geometryCount=0, backends=[];
+        var board=doc.artboards[0].artboardRect;
         if(doc.rasterItems.length || doc.placedItems.length) throw new Error('Raster output');
         for(var id in arrows){
             if(!arrows.hasOwnProperty(id))continue;
@@ -270,6 +326,7 @@ def verify_scene(client, scene):
             if(!shaft.editable)throw Error('Uneditable arrow: '+id);
             if(shaft.closed || dashed){
                 geometryCount++;
+                backends.push(encodeURIComponent(id)+'=geometric_arrows');
                 if(!geometry || spec.arrow_backend==='native')throw Error('Unexpected geometric arrow: '+id);
                 if(dashed){
                     if(!geometry.shaft || !shaft.parent.editable || shaft.closed || !shaft.stroked ||
@@ -285,15 +342,21 @@ def verify_scene(client, scene):
                 }
             }else{
                 nativeCount++;
+                backends.push(encodeURIComponent(id)+'=native_arrow_styles');
                 if(!spec.attempt_native || !shaft.stroked)throw Error('Native arrow was not requested: '+id);
             }
         }
         for(var i=0;i<doc.pageItems.length;i++){
-            var item=doc.pageItems[i]; if(item.typename==='GroupItem') continue;
+            var item=doc.pageItems[i];
+            if(item.typename==='GroupItem' || item.parent.typename==='CompoundPathItem') continue;
             if(heads[item.name]){delete heads[item.name];continue;}
             if(!expected.hasOwnProperty(item.name) || seen[item.name]) throw new Error('Unexpected primitive');
             if(expected[item.name]!==null) verifyNativeTextFrame(item,expected[item.name]);
-            else if(item.typename!=='PathItem') throw Error('Expected a native path: '+item.name);
+            else {
+                var kind='PathItem';
+                for(var j=0;j<compounds.length;j++) if(compounds[j]===item.name) kind='CompoundPathItem';
+                if(item.typename!==kind) throw Error('Expected '+kind+': '+item.name);
+            }
             if(basicShapes.hasOwnProperty(item.name) &&
                (!item.editable || !item.closed || item.clipping || item.pathPoints.length!==basicShapes[item.name]))
                 throw Error('Incomplete basic shape: '+item.name);
@@ -301,14 +364,30 @@ def verify_scene(client, scene):
                 var spec=gradients[item.name], paint=item.fillColor, stops=spec.stops;
                 if(paint.typename!=='GradientColor' || paint.gradient.gradientStops.length!==stops.length)
                     throw new Error('Native gradient missing: '+item.name);
-                var expectedAngle=Math.atan2(spec.start[1]-spec.end[1],spec.end[0]-spec.start[0]);
-                var actualAngle=Math.atan2(paint.matrix.mValueB,paint.matrix.mValueA);
-                var difference=actualAngle-expectedAngle;
-                if(Math.abs(Math.atan2(Math.sin(difference),Math.cos(difference)))>.0001)
-                    throw new Error('Gradient direction changed: '+item.name);
+                if(spec.type==='radial'){
+                    var bounds=item.geometricBounds, radius=(bounds[2]-bounds[0])/2;
+                    var focus=[paint.origin[0]-board[0],board[1]-paint.origin[1]];
+                    // Illustrator 26 reports gradient origins at integer-point precision.
+                    if(paint.gradient.type!==GradientType.RADIAL ||
+                       Math.abs(focus[0]-spec.center[0])>1.001 || Math.abs(focus[1]-spec.center[1])>1.001 ||
+                       Math.abs(paint.length-radius)>.02)
+                        throw Error('Radial geometry changed: '+item.name+' focus '+focus+
+                                    ' expected '+spec.center+' radius '+paint.length+' expected '+radius);
+                } else {
+                    var expectedAngle=Math.atan2(spec.start[1]-spec.end[1],spec.end[0]-spec.start[0]);
+                    var actualAngle=Math.atan2(paint.matrix.mValueB,paint.matrix.mValueA);
+                    var difference=actualAngle-expectedAngle;
+                    if(paint.gradient.type!==GradientType.LINEAR ||
+                       Math.abs(Math.atan2(Math.sin(difference),Math.cos(difference)))>.0001)
+                        throw new Error('Gradient direction changed: '+item.name);
+                }
                 for(var j=0;j<stops.length;j++){
-                    var actual=paint.gradient.gradientStops[j];
-                    if(Math.abs(actual.rampPoint-stops[j].offset)>.01)
+                    var actual=paint.gradient.gradientStops[j], ink=actual.color;
+                    var stop=stops[j], rgb=parseInt(stop.color.substring(1),16);
+                    if(Math.abs(actual.rampPoint-stop.offset)>.01 ||
+                       Math.abs(actual.opacity-(stop.opacity===undefined ? 100 : stop.opacity))>.01 ||
+                       ink.typename!=='RGBColor' || Math.abs(ink.red-(rgb>>>16))>.51 ||
+                       Math.abs(ink.green-((rgb>>>8)&255))>.51 || Math.abs(ink.blue-(rgb&255))>.51)
                         throw new Error('Gradient stop changed: '+item.name);
                 }
             }
@@ -316,26 +395,29 @@ def verify_scene(client, scene):
         }
         var count=0; for(var name in expected){if(expected.hasOwnProperty(name)) count++;}
         if(count!==leaves) throw new Error('Missing primitive');
-        return 'verified|'+leaves+'|'+nativeCount+'|'+geometryCount+'|'+doc.pathItems.length;
-    })'''.replace('NATIVE_TEXT',NATIVE_TEXT) + '(' + ','.join(map(jsx_literal, (expected,gradients,arrows,basic_shapes))) + ');'
+        return 'verified|'+leaves+'|'+nativeCount+'|'+geometryCount+'|'+doc.pathItems.length+'|'+backends.join(',');
+    })'''.replace('NATIVE_TEXT',NATIVE_TEXT) + '(' + ','.join(map(jsx_literal, (expected,gradients,arrows,basic_shapes,compounds))) + ');'
     result = client.execute_jsx(script).split('|')
     if result[:2] != ['verified',str(len(scene['items']))]:
         raise RuntimeError(result)
 
-    if scene.get('occlusions') or arrows or any(item['kind']=='path' for item in scene['items']):
+    if scene.get('occlusions') or arrows or any(item['kind']=='path' or item.get('group') for item in scene['items']):
         objects = []
         for item in scene['items']:
             prefix = 'SCI_TEXT_' if item['kind']=='text' else 'SCI_PATH_'
             objects.append(dict(id=item['id'], name=prefix+item['id'], layer=item['layer'],
                                 group=item.get('group'), points=item.get('points'), handles=item.get('handles'),
-                                closed=bool(item.get('closed')), geometry=arrows.get(item['id'],{}).get('geometry')))
+                                hole=item.get('hole'), closed=bool(item.get('closed')),
+                                geometry=arrows.get(item['id'],{}).get('geometry')))
         verifier = (ROOT/'src/illustrator/jsx/verify_occlusion.jsx').read_text(encoding='utf-8-sig')
         relations=scene.get('occlusions',[])
         check = verifier+'('+jsx_literal(relations)+','+jsx_literal(objects)+');'
         if client.execute_jsx(check) != 'verified|'+str(len(relations)):
             raise RuntimeError('Native occlusion inspection failed')
     return dict(native_arrows=int(result[2]), geometric_arrows=int(result[3]), path_items=int(result[4]),
-                verified_basic_shapes=len(basic_shapes))
+                verified_basic_shapes=len(basic_shapes),
+                arrow_backends={unquote(name): backend for name, backend in
+                                (pair.split('=',1) for pair in result[5].split(',') if pair)})
 
 
 def write_commands(scene, path, agents, duration):

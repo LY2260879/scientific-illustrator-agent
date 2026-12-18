@@ -6,6 +6,7 @@ import heapq
 import math
 
 from .solid_geometry import project_solids
+from .component_geometry import project_components
 
 EPS = 1e-8
 
@@ -37,7 +38,7 @@ def _opaque_footprint(item):
         return None
     if gradient and any(s.get('opacity', 100) != 100 for s in gradient['stops']):
         return None
-    if item['kind'] == 'path' and item.get('closed') and not item.get('handles'):
+    if item['kind'] == 'path' and item.get('closed') and not any(item.get(k) for k in ('handles', 'hole')):
         pts = list(_points(item['points']))
         if pts[0] == pts[-1]:
             pts.pop()
@@ -135,7 +136,7 @@ def _complete(item, covers):
 
 def compile_spatial(scene):
     """Keep item indices stable; return a separate back-to-front slot schedule."""
-    scene = project_solids(scene)
+    scene = project_solids(project_components(scene)[0])
     relations = scene.get('occlusions', [])
     if not relations and not any('completion' in item for item in scene['items']):
         return {k:v for k,v in scene.items() if k!='stack_order'} if 'stack_order' in scene else scene

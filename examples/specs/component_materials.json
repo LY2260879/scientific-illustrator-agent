@@ -1,0 +1,42 @@
+{
+  "width": 640, "height": 346,
+  "camera": {"eye": [-5, -8, 5], "target": [0, 0, 0], "center": [273, 206], "scale": 37},
+  "components": {
+    "definitions": {
+      "holder": {
+        "kind": "cylinder_shell",
+        "params": {
+          "origin": [-4.2885, 2.3535, 0.597], "axis": [0, 1, 0.42], "radius": 1.08, "height": 1.5,
+          "inner_radius": 0.76, "wall_fill": "#727091", "cap_fill": "#BFB6D8"
+        }
+      },
+      "sites": {
+        "kind": "sphere_array",
+        "params": {
+          "origin": [1.8317, 0.6681, -0.7194], "radius": 0.34, "fill": "#655294",
+          "offsets": [[0, 0, 0], [0.82, 0, 0], [0.41, 0.7, 0], [0.41, 0.23, 0.65]],
+          "site_fills": {"site_3": "#B76C60"}
+        }
+      },
+      "lattice": {
+        "kind": "sphere_array",
+        "params": {
+          "origin": [6.3965, 2.047, -3.1283], "radius": 0.28, "fill": "#7869A9",
+          "counts": [2, 3, 2], "basis": [[0.99, 0, 0], [0.23, 0.92, 0], [0, 0, 0.77]],
+          "site_fills": {"site_1_0_1": "#B76C60", "site_0_0_0": "#564A7F"}
+        }
+      }
+    },
+    "instances": [
+      {"id": "Carrier", "definition": "holder", "layer": "Illustration", "overrides": {"axis": [0, -1, 0.5]}},
+      {"id": "Sleeve", "definition": "holder", "layer": "Illustration", "overrides": {"origin": [-2.1892, -0.5045, 0.5836], "radius": 0.77, "inner_radius": 0.52, "height": 1.15}},
+      {"id": "Cluster", "definition": "sites", "layer": "Illustration"},
+      {"id": "Crystal", "definition": "lattice", "layer": "Illustration"},
+      {"id": "CrystalVariant", "definition": "lattice", "layer": "Illustration", "overrides": {"origin": [9.6623, 1.7323, -3.8059], "radius": 0.21, "counts": [2, 2, 2], "site_fills": {"site_1_0_1": "#D09583"}}}
+    ]
+  },
+  "items": [
+    {"id": "Cover", "kind": "rect", "layer": "Illustration", "x": 46, "y": 197, "width": 101, "height": 10, "fill": "#D2A05E"}
+  ],
+  "occlusions": [{"back": "Carrier", "front": "Cover"}]
+}

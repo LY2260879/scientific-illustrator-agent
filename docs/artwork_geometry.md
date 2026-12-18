@@ -35,3 +35,50 @@ SVG 输入支持将同一 `<text>` 内仅含显式 `x`、`y` 且等距的 `<tspa
 ## 验收
 
 离线验证坐标、方向、实体拓扑、投影深度、可见面和堆叠计划。桌面验证读取原生锚点和文字内容，随后移动或隐藏遮挡对象并复原。在保存重开后再次检查路径可编辑性和跨段编辑。导出图应检查清晰度、布局和颜色边界。
+## Parameterized components
+
+Artwork can define reusable orthographic shapes in `components.definitions` and place them with `components.instances`. Use the same world coordinates and `camera` as `solids`. Each placement has a unique `id`, a `definition` reference, a `layer` and optional `overrides`. Overrides replace individual fields. Arrays and dictionaries replace the corresponding field as a whole. Source dimensions must be finite and positive. The saved AI contains editable Illustrator groups and paths. Keep the scene JSON to adjust parameters and regenerate a new AI.
+
+`overrides.site_fills` replaces the entire inherited site-to-color map. After reducing `counts`, supply a replacement with valid site IDs or use `{}` to clear it. Preflight rejects any remaining key for a site outside the resulting array. The same replacement semantics apply to `overrides.ports`.
+
+| Definition kind | Parameters in `params` | Native output and limits |
+| --- | --- | --- |
+| `cylinder_shell` | `origin` at the base center, `axis`, `height`, `radius`, `wall_fill`, `cap_fill`. Optional `inner_radius`, `interior_fill`, `wall_stops` | A complete visible side as one path, with a near cap or an annular compound path when the open end faces the camera. The away-facing cap is culled. An optional flat interior fill represents material visible at the aperture. Slightly curved walls keep cubic handles. Exact side-on and end-on views omit projected faces of zero area. |
+| `sphere_array` | `origin`, `radius`, `fill`, and either `offsets` for a finite cluster or `counts` and three independent world-space `basis` vectors for a lattice. Optional `site_fills` by generated site ID | One complete 4-anchor native circle per site, ordered far-to-near within its group. Lattice IDs are `site_i_j_k` using zero-based indices. Cluster IDs are `site_i` in source order. Supports disjoint equal-radius spheres, up to 512 sites per instance. |
+
+Provide RGB hex colors. A shell can inherit or override native linear gradient stops on the wall. Set inherited `inner_radius`, `interior_fill` or `wall_stops` to `null` to remove them. An interior fill requires an opening. Shells model a projected outline, near end and aperture. Interior depth, intersecting solids, perspective, and automatic interleaving across groups require a different construction.
+
+Both families accept `stroke` and a positive `stroke_width` in artboard points. Set both to `null` to clear an inherited stroke. The shell applies the stroke to the visible wall and cap or rim. The interior's separate paint stays unoutlined. On a sphere, one circular path holds both stroke and fill.
+
+For spheres, `radial_highlight` accepts a `focus` offset from the screen-circle center in radius units, with right and down positive. The focus must be inside the circle and defaults to `[-0.28, -0.34]`. Give strictly increasing `stops` spanning 0 to 100. Each stop's `mix` is in `[-1, 1]`, where −1 is black, 0 is that site's base fill, and 1 is white. Inherited defaults and per-site base colors both feed the same shading. Use `null` for a flat fill. This produces a native radial gradient per path.
+
+Each instance renders as `SCI_GROUP_Component_<instance-id>`. A part renders as `SCI_PATH_<instance-id>__<part-id>`. Shell part IDs are `wall`, `cap`, `rim`, and `interior` when visible and applicable. Use an instance ID or a generated part ID in `occlusions`. Group-level relations map onto member leaves and use the existing stacking validator. Keep individual parts selectable and place connectors by explicit endpoints from the same model or measured projection.
+
+### Component ports and connections
+
+Declare a local `ports` map in a component's parameters. Cylinder side ports use `surface: "side"`, `axial_fraction` from 0 at the base to 1 at the other end, and a model-space `direction` that determines the azimuth after projection into the cylinder's radial plane. Cylinder center ports use `surface: "base"` or `"end"`. The opening of a hollow shell has no center surface for an end port. A sphere-array port uses `site` and a model-space `direction` from that sphere's center to its surface.
+
+Optionally add `components.connections`. Each entry supplies `id`, `from` and `to` in `Instance/port` form, `layer`, `stroke`, `stroke_width` and optional positive `lead` in model units (default 1). The compiler projects both surface points with the same camera and uses the outward directions to form the two Bézier handles. Endpoints and tangents regenerate with updated dimensions, positions and orientations. A connection is a single stroked path, available as `SCI_PATH_<id>`. Use its ID in the existing `occlusions` field when another object covers it. The compiler requires distinct endpoints and visible projected tangents. Check the route visually for obstacle clearance. Illustrator edits to one object act on that object and parametric reattachment happens when you regenerate from the scene.
+
+In the delivery plan, use `cylinder_shell` or `sphere_array` and the matching catalog capability for whole instances. For a part that needs its own move or recolor contract, use its native path selector and its appropriate geometry. Every native leaf has a single delivery-plan owner, so use either the assembly selector or a partition of its leaves. `scale` checks uniform resizing about each selected root's center on the reopened copy. The probe restores bounds and checks that witnesses stayed in place. The standard verifier also checks native ownership, declared occlusions and protected colors.
+
+The provided [water-treatment](../examples/specs/component_water.json), [materials-characterization](../examples/specs/component_materials.json) and [connected packed-bed diagram](../examples/specs/component_process.json) illustrate the components. Use `examples/render_artwork.py --delivery-plan` for a hash-bound receipt and the native instance and connection mapping. Add `--preview-scale 400` to export a 4× PNG. The [integration tests](../tests/test_component_appearance_connections.py) provide plan, occlusion and parameter-replay examples.
+
+## Capability preflight
+
+Write source observations before deciding how to draw. Run `python examples/verify_delivery.py recommend facts.json`; use the same list as `capability_facts` in Artwork for formal delivery. The tool tests the facts you provide against existing component restrictions. Infer physical geometry only where source evidence supports it.
+
+```json
+[
+  {"id":"Sleeve","family":"shell","projection":"orthographic","section":"circle",
+   "axis_and_dimensions":true,"evidence":"Section A and the accompanying dimensioned orthographic drawing."},
+  {"id":"Sites","family":"spheres","projection":"orthographic","radii":[1.8,1.8],
+   "known_nonintersecting_sites":true,"evidence":"Two equal-radius sites are specified in the lattice inset."},
+  {"id":"Link","family":"connection","segments":1,"two_known_surface_ports":true,
+   "visible_projected_tangents":true,"evidence":"Both named ports and the tangent directions are visible."}
+]
+```
+
+Use `plan plan.json --scene scene.json` after constructing the Artwork. Reverse checks look for shell-like combinations, sets of six or more equal-radius circles (including flat fills), and endpoint attachment. A justified fallback can use `capability_assessments` in the scene with `id`, `capability`, a supported `reason_code` and source `evidence`. Use `planar_marks` for clearly documented two-dimensional marks such as sampling sites. For `polydisperse_radii`, confirm different sizes among actual circles in the same layer and group. `catalog --capability NAME` lists exclusions and examples. Cross-part scene occlusions absent from the edit plan are reported for review.
+
+Closed native paths omit the repeated terminal anchor. Preserve a curved closing segment with the last outgoing and first incoming handles.

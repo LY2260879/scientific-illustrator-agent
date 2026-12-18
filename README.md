@@ -2,9 +2,9 @@
 
 **Editable scientific figures in Adobe Illustrator, driven by structured specifications.**
 
-Scientific Illustrator Agent connects AI agents to desktop Adobe Illustrator through Python, Windows COM and ExtendScript. An agent interprets a drawing request or reference image, creates a validated FigureSpec, and renders native vector objects with editable text.
+Scientific Illustrator Agent connects AI agents to desktop Adobe Illustrator through Python, Windows COM and ExtendScript. An agent interprets a drawing request or reference image, authors an Artwork scene or a validated FigureSpec, and renders native vector objects with editable text.
 
-**Version 0.4.0.** The installable Windows CLI Skill supports editable 2D reconstruction, projected 3D solids, sequential construction and optional multi-cursor presentation. [Release downloads](https://github.com/LY2260789/scientific-illustrator-agent/releases) · [Changelog](CHANGELOG.md) · [Capability audit](docs/capability_audit.md) · [Research drawing library](docs/knowledge/README.md) · [Design architecture and roadmap](docs/design_architecture.md)
+**Version 0.5.0 · Semantic Vector Reconstruction.** Build editable scientific figures from geometry, reuse projected components and check the saved Illustrator document against an edit plan. [Release downloads](https://github.com/LY2260879/scientific-illustrator-agent/releases) · [Changelog](CHANGELOG.md) · [Capability audit](docs/capability_audit.md) · [Research drawing library](docs/knowledge/README.md) · [Design architecture and roadmap](docs/design_architecture.md)
 
 ## Design Philosophy | 设计理念
 
@@ -21,6 +21,8 @@ Scientific Illustrator Agent connects AI agents to desktop Adobe Illustrator thr
 | Editable graphics | Rectangles, rounded rectangles, ellipses, text, lines and arrows |
 | Projected 3D Artwork | Straight and circular-bend extruded arrows, cuboids, a shared camera and light, editable visible faces, explicit back/front ordering |
 | Text integrity | One native editable text frame per label, with multiline content read back from Illustrator |
+| Parametric components | Projected cylindrical vessels, equal-radius sphere clusters, lattice arrays, per-instance styles and port-bound connections |
+| Delivery audit | Reopen a disposable copy, map native objects to the plan and test editing, occlusion and source identity |
 | Object identification | Named objects and an exported registry |
 | Deliverables | Native AI document, PNG preview, specification and rendering trace |
 | Sequential element construction（逐元素叠加） | Add editable SVG graphical units in order, with adjustable pacing and optional GIF replay |
@@ -35,12 +37,15 @@ The Python CLI does not contain a language model or an OCR service. Image interp
 flowchart TD
     A[User idea or reference image] --> B[AI agent + Skill]
     B --> C[FigureSpec JSON]
+    B --> J[Artwork and component parameters]
+    J --> E
     C --> D[Pydantic validation + layout]
     D --> E[Python renderer]
     E --> F[Windows COM]
     F --> G[ExtendScript]
     G --> H[Adobe Illustrator: editable vectors and text]
     H --> I[AI document + PNG preview]
+    I --> K[Optional delivery audit on a reopened copy]
 ```
 
 The intermediate specification keeps automatic workflow placement in the layout engine. COM serves as the bridge to Illustrator; reusable JSX performs document operations.
@@ -49,7 +54,7 @@ The intermediate specification keeps automatic workflow placement in the layout 
 
 - Windows 10/11 with an interactive desktop session.
 - A licensed, locally installed Adobe Illustrator, with initial setup completed.
-- Python 3.9 or later, pywin32, Pydantic and Pillow.
+- Python 3.9 or later with the dependencies in `requirements.txt`.
 - An AI agent capable of reading this Skill and running local Python commands, when using natural-language input.
 
 **Verified environment:** Illustrator 2022 (26.3.1), Python 3.9.13. Compatibility with Illustrator 2020 is a design target, not a tested guarantee. This project does not depend on Adobe's newer MCP integrations.
@@ -61,7 +66,7 @@ The intermediate specification keeps automatic workflow placement in the layout 
 Download and extract the source ZIP from the release page, or clone the version tag. Use the entire source tree as the Skill directory.
 
 ```powershell
-git clone --branch v0.4.0 --depth 1 https://github.com/LY2260789/scientific-illustrator-agent.git
+git clone --branch v0.5.0 --depth 1 https://github.com/LY2260879/scientific-illustrator-agent.git
 cd scientific-illustrator-agent
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
@@ -73,7 +78,7 @@ The repository root contains [SKILL.md](SKILL.md) and its runtime resources. Ins
 
 In Codex, ask:
 
-> Install the Skill from https://github.com/LY2260789/scientific-illustrator-agent, using the repository root as the skill directory.
+> Install the Skill from https://github.com/LY2260879/scientific-illustrator-agent, using the repository root as the skill directory.
 
 For manual installation, place the repository contents in `~/.codex/skills/scientific-illustrator-agent/`, then install the Python dependencies there. Other agents need a compatible Skill loader and permission to execute local commands. The package provides a CLI Skill with local COM execution.
 
@@ -115,6 +120,26 @@ Example requests for an agent with this Skill installed:
 > Reconstruct this simple reference diagram with editable shapes and one text frame per original text block.
 
 The agent should read the schema, write and validate a FigureSpec, render it, and inspect the PNG preview. See [input modes](docs/input_modes.md), [the schema](src/models/figure_spec.py), and [example specifications](examples/specs).
+
+### Reuse components and verify editable artwork
+
+On Windows, use a fresh output directory for each drawing. This example builds connected vessels and a packed bed from a shared projection. Adjust an instance in the source JSON and regenerate to move its connections with it.
+
+```powershell
+python examples/verify_delivery.py catalog --capability component_connections
+python examples/render_artwork.py examples/specs/component_process.json --validate-only
+python examples/render_artwork.py examples/specs/component_process.json --output outputs/process/artwork.ai --preview-scale 200
+```
+
+For a formal handoff, prepare a [delivery plan](docs/delivery_audit.md) identifying the parts, edit operations and protected text. Pass `--delivery-plan` when rendering. Keep the original scene, plan, AI and generated `delivery-audit.json` together. Use the original scene for source checks, including after multi-cursor drawing.
+
+```powershell
+python examples/verify_delivery.py plan plan.json --scene original.json
+python examples/render_artwork.py original.json --output outputs/verified/artwork.ai --delivery-plan plan.json
+python examples/verify_delivery.py check outputs/verified/artwork.ai plan.json --scene original.json
+```
+
+Only a passing check applies to those exact inputs. A review finding needs investigation. The audit cannot establish the scientific meaning of inferred shapes or reconstruct missing source measurements. [Parameters and ports](docs/artwork_geometry.md) · [Delivery checks](docs/delivery_audit.md)
 
 ### Project a 3D Artwork scene
 
@@ -210,7 +235,8 @@ and runtime logs are excluded from this repository.
 ## Development and validation
 
 ```powershell
-.\.venv\Scripts\python.exe -m unittest discover -s tests
+.\.venv\Scripts\python.exe -m pip install "pytest>=7,<9"
+.\.venv\Scripts\python.exe -m pytest -q
 ```
 
 GitHub Actions runs the offline suite for pushes and pull requests on `main`
@@ -229,7 +255,7 @@ fresh output directory for the smoke test.
 ```powershell
 python examples/hello_illustrator.py --connect-only
 $env:ILLUSTRATOR_INTEGRATION = '1'
-python -m unittest discover -s tests -v
+python -m pytest -q
 python examples/swarm_draw.py --scene-json examples/specs/projected_solids.json --output-dir outputs/swarm_release_check --cursors 4 --duration 5 --start-delay 1
 ```
 

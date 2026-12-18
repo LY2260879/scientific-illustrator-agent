@@ -1,6 +1,13 @@
 # Changelog
 
-## Unreleased
+## 0.5.0 · Semantic Vector Reconstruction
+
+- Added native projected cylinder shells, particle clusters, lattice arrays, instance overrides, shared ports, outlines and radial highlights.
+- Added a semantic delivery plan and a verifier that reopens the saved AI, maps native objects, checks protected features and runs edit probes on a copy.
+- Added preflight capability recommendations, original scene checks and runtime evidence for Artwork and multi-cursor drawing.
+- Added detection of suspect traced contours, residual foreground paint and shared linework. Uncertain findings remain open for review.
+- Added desktop diagnostics and bounded recovery for supported text and save failures.
+- Switched Windows CI to pytest so both function-based tests and unittest cases run.
 
 - Added declared semantic outlines to the shared SVG import workflow. Geometry checks remove confirmed trace edges, report retained candidates, and verify single editable Illustrator paths before saving. Artwork QA now checks basic shape topology and explicit path anchors.
 - Added Windows offline CI for Python 3.9 and 3.12. Documented the interactive Illustrator checks required before tagging a release.

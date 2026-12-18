@@ -29,8 +29,7 @@ function renderScene(scene) {
             checkpoint(name + ": size");
             t.textRange.characterAttributes.size = style.size;
             checkpoint(name + ": font");
-            try { t.textRange.characterAttributes.textFont = app.textFonts.getByName(style.font); }
-            catch (e) { warnings.push("Font unavailable: " + style.font + "; " + name); }
+            if (!applyNativeTextFont(t,style.font)) warnings.push("Font unavailable: " + style.font + "; " + name);
             checkpoint(name + ": color");
             t.textRange.characterAttributes.fillColor = rgb(style.color);
             applyNativeParagraphLayout(t,style.leading,style.paragraph_align);

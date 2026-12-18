@@ -19,6 +19,18 @@ function verifyNativeTextFrame(frame, value) {
         throw new Error("Text block integrity failed: " + frame.name);
 }
 
+function applyNativeTextFont(frame, name) {
+    var font;
+    try { font=app.textFonts.getByName(name); }
+    catch (lookupError) {
+        // A text-engine error is distinct from an unavailable catalog entry.
+        if (/1346458189|PARM/i.test(String(lookupError))) throw lookupError;
+        return false;
+    }
+    frame.textRange.characterAttributes.textFont=font;
+    return true;
+}
+
 function applyNativeParagraphLayout(frame, leading, alignment) {
     if(leading !== undefined && leading !== null){
         frame.textRange.characterAttributes.autoLeading=false;

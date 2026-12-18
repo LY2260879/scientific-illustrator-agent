@@ -1,0 +1,62 @@
+{
+  "width": 960, "height": 560,
+  "camera": {"eye": [3, -11, 7], "target": [0, 0, 0], "center": [420, 350], "scale": 64},
+  "components": {
+    "definitions": {
+      "Shell": {
+        "kind": "cylinder_shell",
+        "params": {
+          "origin": [-3.2346, -1.2042, -0.506], "axis": [0, 0, 1], "radius": 1.12, "height": 2.15,
+          "wall_fill": "#7798A9", "cap_fill": "#DBEDF2", "stroke": "#2B5264", "stroke_width": 1.65,
+          "wall_stops": [{"offset": 0, "color": "#567B93"}, {"offset": 51, "color": "#C3DDE5"}, {"offset": 100, "color": "#678FA3"}],
+          "ports": {"transfer": {"surface": "side", "axial_fraction": 0.43, "direction": [0.965, 0.263, 0]}}
+        }
+      },
+      "Packing": {
+        "kind": "sphere_array",
+        "params": {
+          "origin": [4.6343, 1.2384, -0.0399], "radius": 0.21, "fill": "#4C9A98",
+          "counts": [3, 3, 2], "basis": [[0.55, 0, 0], [0.23, 0.55, 0], [0.17, 0.09, 0.50]],
+          "site_fills": {"site_1_0_1": "#D89961", "site_2_2_1": "#D89961"},
+          "stroke": "#315D66", "stroke_width": 0.9,
+          "radial_highlight": {"focus": [-0.32, -0.35], "stops": [{"offset": 0, "mix": 0.73}, {"offset": 44, "mix": 0.12}, {"offset": 100, "mix": -0.38}]}
+        }
+      }
+    },
+    "instances": [
+      {"id": "Reservoir", "definition": "Shell", "layer": "Equipment"},
+      {"id": "Column", "definition": "Shell", "layer": "Equipment", "overrides": {
+        "origin": [1.2575, 0.021, -0.506], "height": 3.1, "radius": 0.94,
+        "ports": {"transfer": {"surface": "side", "axial_fraction": 0.54, "direction": [-0.965, -0.263, 0]}}
+      }},
+      {"id": "GranularBed", "definition": "Packing", "layer": "Equipment"}
+    ],
+    "connections": [
+      {"id": "Transfer", "from": "Reservoir/transfer", "to": "Column/transfer", "layer": "Equipment",
+       "lead": 0.86, "stroke": "#2B6777", "stroke_width": 8}
+    ]
+  },
+  "items": [
+    {"id": "Divider", "kind": "rect", "layer": "Panel", "x": 64, "y": 122, "width": 832, "height": 1, "fill": "#B8CBD1"},
+    {"id": "Inset", "kind": "rect", "layer": "Panel", "x": 638, "y": 155, "width": 258, "height": 317, "fill": "#F0F6F6", "stroke": "#CCDDE0", "stroke_width": 1},
+    {"id": "Footing", "kind": "rect", "layer": "Panel", "x": 80, "y": 426, "width": 505, "height": 2, "fill": "#BCCFD2"},
+    {"id": "Callout", "kind": "path", "layer": "Panel", "points": [[543, 347], [598, 347], [621, 318], [638, 318]], "stroke": "#5A7B83", "stroke_width": 1.2},
+    {"id": "Collar", "kind": "rect", "layer": "Equipment", "x": 333, "y": 300, "width": 34, "height": 31, "radius": 5, "fill": "#E5B983", "stroke": "#805934", "stroke_width": 1.4},
+    {"id": "CollarDetail", "kind": "rect", "layer": "Equipment", "x": 344, "y": 305, "width": 2, "height": 21, "fill": "#B47B48"},
+    {"id": "Title", "kind": "text", "layer": "Labels", "x": 64, "y": 36, "width": 735, "height": 44, "align": "left", "font": "Arial-BoldMT", "size": 31, "text": "Packed-bed water treatment", "fill": "#173946"},
+    {"id": "Subtitle", "kind": "text", "layer": "Labels", "x": 65, "y": 83, "width": 730, "height": 27, "align": "left", "font": "ArialMT", "size": 15, "text": "Conceptual flow path and adsorbent packing", "fill": "#4C6974"},
+    {"id": "InsetTitle", "kind": "text", "layer": "Labels", "x": 666, "y": 179, "width": 202, "height": 31, "align": "left", "font": "Arial-BoldMT", "size": 20, "text": "Packing detail", "fill": "#1A4651"},
+    {"id": "InsetCaption", "kind": "text", "layer": "Labels", "x": 666, "y": 215, "width": 202, "height": 25, "align": "left", "font": "ArialMT", "size": 13, "text": "Idealized granule arrangement", "fill": "#44666D"},
+    {"id": "ReservoirLabel", "kind": "text", "layer": "Labels", "x": 126, "y": 443, "width": 148, "height": 25, "font": "Arial-BoldMT", "size": 16, "text": "Feed reservoir", "fill": "#234553"},
+    {"id": "ColumnLabel", "kind": "text", "layer": "Labels", "x": 409, "y": 443, "width": 178, "height": 25, "font": "Arial-BoldMT", "size": 16, "text": "Adsorption column", "fill": "#234553"},
+    {"id": "TubeLabel", "kind": "text", "layer": "Labels", "x": 273, "y": 259, "width": 147, "height": 26, "font": "ArialMT", "size": 14, "text": "Transfer line", "fill": "#285360"},
+    {"id": "CollarTitle", "kind": "text", "layer": "Labels", "x": 282, "y": 348, "width": 135, "height": 22, "font": "ArialMT", "size": 12, "text": "Inline coupling", "fill": "#72523A"}
+  ],
+  "occlusions": [
+    {"back": "Transfer", "front": "Collar"},
+    {"back": "Collar", "front": "CollarDetail"},
+    {"back": "Reservoir", "front": "Transfer"},
+    {"back": "Column", "front": "Transfer"},
+    {"back": "Inset", "front": "GranularBed"}
+  ]
+}

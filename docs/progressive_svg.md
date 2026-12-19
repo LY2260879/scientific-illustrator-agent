@@ -1,5 +1,7 @@
 # Sequential element construction（逐元素叠加）
 
+After installation, run PowerShell at the Skill root. Set `$py = (Resolve-Path '.\.venv\Scripts\python.exe').Path` in each terminal.
+
 `examples/progressive_svg.py` builds an editable SVG figure in a fresh Illustrator
 document, adding graphical units in their source order. Each step adds real
 vector paths and text to the growing figure. `--batch-size 1` shows one unit at a
@@ -16,7 +18,7 @@ cursor guide. [Multi-cursor swarm presentation](swarm_demo.md)
 ## Live demonstration, approximately 30 seconds
 
 ```powershell
-python examples/progressive_svg.py --source-svg examples/specs/progressive_demo.svg --output-dir outputs/demo_live_01 --mode progressive --duration 30 --batch-size 1 --start-delay 10 --live-only
+& $py examples/progressive_svg.py --source-svg examples/specs/progressive_demo.svg --output-dir outputs/demo_live_01 --mode progressive --duration 30 --batch-size 1 --start-delay 10 --live-only
 ```
 
 For detailed artwork with many top-level color groups, use `--batch-size 8` or `24`. Every batch adds real editable objects to the destination document. The original SVG is opened as a temporary source first; that document is closed after copying, and the destination is left open.
@@ -24,7 +26,7 @@ For detailed artwork with many top-level color groups, use `--batch-size 8` or `
 ## Generate directly
 
 ```powershell
-python examples/progressive_svg.py --source-svg examples/specs/progressive_demo.svg --output-dir outputs/demo_instant_01 --mode instant
+& $py examples/progressive_svg.py --source-svg examples/specs/progressive_demo.svg --output-dir outputs/demo_instant_01 --mode instant
 ```
 
 Instant mode uses the same vectors and output verification, without staged drawing pauses or GIF recording. Importing and saving complex artwork still take time.

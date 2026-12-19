@@ -1,5 +1,7 @@
 # 遮挡感知的科研图复刻
 
+在根目录 PowerShell 运行，先按[安装说明](../README.zh-CN.md#安装)创建虚拟环境。每次新开终端设置 `$py = (Resolve-Path '.\.venv\Scripts\python.exe').Path`。
+
 ## 如何从参考图建立对象
 
 先看整图的投影、前后面、重复对象和跨区连接，在参考图坐标系中标出交叉区域。沿一条边或箭头从起点追到终点。利用 T 形交界、连续边的方向、线宽、轮廓和科学含义判定前景。相同颜色、包围盒相交和位于同一个面板都不足以单独证明遮挡。
@@ -23,9 +25,9 @@
 ## 绘制与检验
 
 ```powershell
-python examples/render_artwork.py examples/specs/occluded_prism.json --validate-only
-python examples/render_artwork.py examples/specs/occluded_prism.json --output outputs/prism.ai --reference examples/specs/occluded_prism_reference.png
-python examples/swarm_draw.py --scene-json examples/specs/occluded_prism.json --output-dir outputs/prism_swarm --cursors 4 --duration 5
+& $py examples/render_artwork.py examples/specs/occluded_prism.json --validate-only
+& $py examples/render_artwork.py examples/specs/occluded_prism.json --output outputs/prism.ai --reference examples/specs/occluded_prism_reference.png
+& $py examples/swarm_draw.py --scene-json examples/specs/occluded_prism.json --output-dir outputs/prism_swarm --cursors 4 --duration 5
 ```
 
 核验分两步。首先从 Illustrator 读取对象名、种类、父组、图层、锁定与可见状态，并沿共同祖先检查实际兄弟次序。显式路径与补全路径还核对锚点和开闭属性。然后用同画幅、已配准的参考图检查轮廓交界、交叉点和露出区域。在 reference_probes 指定 label、画板 point 和可选的 RGB 通道容差。优先在可区分前景、背景的区域取点，同时检查遮挡的两侧。抗锯齿边界需结合放大预览判断。

@@ -1,5 +1,7 @@
 # Illustrator 多鼠标集群演示
 
+在根目录 PowerShell 运行，先按[安装说明](../README.zh-CN.md#安装)创建虚拟环境。每次新开终端设置 `$py = (Resolve-Path '.\.venv\Scripts\python.exe').Path`。
+
 鼠标集群作为原技能的可选演示模式，通过 `examples/swarm_draw.py` 调用。原有 FigureSpec、渐进 SVG、直接生成及 GIF 回放仍使用各自入口。
 
 两个过程展示功能各有独立入口。
@@ -17,10 +19,10 @@
 
 在此技能目录运行以下命令。输出目录必须使用新名称。
 
-先在桌面打开 Illustrator，再在普通终端运行演示命令。
+先在桌面打开 Illustrator，再在普通终端运行演示命令。遇到 win32gui 或 win32api 导入错误，请看 [pywin32 排错](validation.md#pywin32)。
 
 ```powershell
-python examples/swarm_draw.py --output-dir outputs/swarm_01 --cursors 12 --duration 30
+& $py examples/swarm_draw.py --output-dir outputs/swarm_01 --cursors 12 --duration 30
 ```
 
 Illustrator 打开空白画板后，程序根据文档视图和原生画布坐标自动对齐，并在准备 3 秒后开始多光标绘图。需要让 Illustrator 位于前台。演示时保持窗口位置、缩放比例和画板位置固定。
@@ -34,12 +36,12 @@ Illustrator 打开空白画板后，程序根据文档视图和原生画布坐�
 已有 `Artwork` 场景 JSON 时，使用以下入口。
 
 ```powershell
-python examples/swarm_draw.py --scene-json "D:/artwork/scene.json" --output-dir outputs/native_01 --cursors 12 --duration 30
+& $py examples/swarm_draw.py --scene-json examples/specs/projected_solids.json --output-dir outputs/native_01 --cursors 12 --duration 30
 ```
 
 场景支持矩形、圆角矩形、椭圆、路径、原生端点箭头和可编辑文字。几何数据、文字及绘图函数在启动时一次载入 Illustrator，后续每轮只发送元素编号。结束时统一核对实际对象名称、数量、文字内容及栅格对象数量。
 
-形状上的 `gradient` 字段创建原生线性渐变。起止点使用场景坐标，纵坐标向下，两点确定颜色过渡方向，填充覆盖完整形状。每条渐变色带作为一个完整路径提交，并核对其原生渐变填充、方向与色标。底部背景从顶部白色过渡到底边浅蓝。示例如下。
+普通线性 `gradient` 在原生路径上绘制。球体也支持径向高光。起止点使用场景坐标，纵坐标向下，两点确定颜色过渡方向，填充覆盖完整形状。每条渐变色带作为一个完整路径提交，并核对其原生渐变填充、方向与色标。底部背景从顶部白色过渡到底边浅蓝。示例如下。
 
 ```json
 {
@@ -62,9 +64,9 @@ python examples/swarm_draw.py --scene-json "D:/artwork/scene.json" --output-dir 
 需要同时保留演示与可编辑科研图时，给原生 Artwork 或 SVG 复制模式传入 `--delivery-plan`，并用 `verify_delivery.py check` 检查 `swarm.ai` 的回执。Artwork 和普通入口共享准备结构、能力证据和交付审计。运行记录保存波次实际提交顺序、组件与端口映射；正式作业检测到用户切换绘制文档时停止。取消、波次未完成或原生核验失败不会产生正式回执。
 
 ```powershell
-python examples/verify_delivery.py plan plan.json --scene scene.json
-python examples/swarm_draw.py --scene-json scene.json --output-dir outputs/formal_swarm --cursors 6 --duration 20 --delivery-plan plan.json
-python examples/verify_delivery.py check outputs/formal_swarm/swarm.ai plan.json
+& $py examples/verify_delivery.py plan docs/examples/water.plan.json --scene examples/specs/component_process.json
+& $py examples/swarm_draw.py --scene-json examples/specs/component_process.json --output-dir outputs/formal_swarm --cursors 6 --duration 20 --delivery-plan docs/examples/water.plan.json
+& $py examples/verify_delivery.py check outputs/formal_swarm/swarm.ai docs/examples/water.plan.json --scene examples/specs/component_process.json
 ```
 
 SVG 复制模式使用 `entry: "svg"`。SVG 显隐模式仍作为轻量演示，提供正式计划时以 `REVIEW_REQUIRED` 结束，待重开等价验证支持后再作为正式入口。 [交付契约](delivery_audit.md)
@@ -99,13 +101,14 @@ SVG 复制模式使用 `entry: "svg"`。SVG 显隐模式仍作为轻量演示，
 
 ```powershell
 $env:ILLUSTRATOR_INTEGRATION = '1'
-python -m unittest discover -s tests -v
+& $py -m pytest -q
+$env:ILLUSTRATOR_INTEGRATION = '0'
 ```
 
 ## 自定义图形和速度
 
 ```powershell
-python examples/swarm_draw.py --source-svg "D:/artwork/figure.svg" --output-dir outputs/custom_01 --cursors 20 --duration 45 --start-delay 5
+& $py examples/swarm_draw.py --source-svg examples/specs/swarm_demo.svg --output-dir outputs/custom_01 --cursors 20 --duration 45 --start-delay 5
 ```
 
 SVG 顶层图形和分组决定任务粒度。完整图形若只有一个顶层分组，只会有一个光标获得任务。准备展示素材时，把各区域的背景、线条、图标和完整文字块拆成合理的顶层单元，使任务数超过光标数。文字块中的多行仍保持在同一文本对象中。SVG 输入限制沿用 `progressive_svg.py`。
@@ -117,7 +120,7 @@ SVG 顶层图形和分组决定任务粒度。完整图形若只有一个顶层�
 已知画板屏幕矩形时，可以指定坐标，单位是 Windows 物理像素。
 
 ```powershell
-python examples/swarm_draw.py --output-dir outputs/aligned_01 --artboard-rect 120 150 1120 620
+& $py examples/swarm_draw.py --output-dir outputs/aligned_01 --artboard-rect 120 150 1120 620
 ```
 
 坐标表示屏幕上的左边界、上边界、宽和高。窗口、显示器或缩放变化后需要重新对齐。

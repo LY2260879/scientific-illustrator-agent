@@ -1,5 +1,7 @@
 # Scientific Illustrator Agent 能力审计
 
+当前测试统一使用 [pytest](validation.md)。以下历史版本的命令、测试数字和运行环境仅供追溯。
+
 ## 0.5.0 · 语义化矢量重建
 
 - [参数化组件与适用范围](artwork_geometry.md)覆盖正交投影圆柱壳体、等径球簇、晶格、实例覆写、描边、径向高光与端口连接。修改源参数后需重新生成才能更新接头。
@@ -54,7 +56,7 @@
 | 初次能力审计 | 62 项通过，含 56 项离线用例、6 项 Illustrator 实机用例 | 棱柱遮挡、三维路径、原生箭头、渐变与保存重开后的跨行文字 |
 | v0.4.0 正式发布 | 63 项通过，含 56 项离线用例、7 项 Illustrator 实机用例 | 新增 PM2.5 FigureSpec 连续新建三个文档的回归，检查原生文字字号、字体和数量 |
 
-两种三维样例均由 Illustrator 输出 AI/PNG。直箭头的遮挡前后用像素比较和原生锚点读回验证，弧形箭头从带倾角的透视机位查看。正式发布还通过了四光标 Artwork 冒烟检查。[v0.4.0 发布记录](https://github.com/LY2260789/scientific-illustrator-agent/releases/tag/v0.4.0)
+两种三维样例均由 Illustrator 输出 AI/PNG。直箭头的遮挡前后用像素比较和原生锚点读回验证，弧形箭头从带倾角的透视机位查看。正式发布还通过了四光标 Artwork 冒烟检查。[v0.4.0 发布记录](https://github.com/LY2260879/scientific-illustrator-agent/releases/tag/v0.4.0)
 
 ```powershell
 python -m pytest -q
@@ -65,6 +67,6 @@ $env:ILLUSTRATOR_INTEGRATION = '1'
 python -m unittest discover -s tests -v
 ```
 
-Windows 离线回归由 GitHub Actions 执行。打 Tag 前，按发布检查流程在 Windows Illustrator 实机上运行桌面套件和四光标冒烟检查，记录实际结果。[Illustrator 发布检查](../README.md#illustrator-release-checks)
+Windows 离线回归由 GitHub Actions 执行。打 Tag 前，按发布检查流程在 Windows Illustrator 实机上运行桌面套件和四光标冒烟检查，记录实际结果。[Illustrator 发布检查](validation.md)
 
 下一阶段以非共面箭头与局部遮挡为两个用例，建立几何和原生可编辑性验收后再进入 Scene Graph 接口。见 [七层架构和 P0–P4 路线](design_architecture.md)。

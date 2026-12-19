@@ -1,0 +1,421 @@
+{
+  "version": 1,
+  "entry": "artwork",
+  "parts": [
+    {
+      "entity_id": "Divider",
+      "part_id": "art",
+      "geometry": "rect",
+      "role": "figure",
+      "strategy_rationale": "Native science label, schematic detail or panel geometry.",
+      "native_names": [
+        "SCI_PATH_Divider"
+      ],
+      "build_strategy": "primitive",
+      "capabilities": [
+        "native_primitives"
+      ],
+      "foreground_occluders": [],
+      "protected_features": [],
+      "edit_operations": [
+        "move"
+      ]
+    },
+    {
+      "entity_id": "Inset",
+      "part_id": "art",
+      "geometry": "rect",
+      "role": "figure",
+      "strategy_rationale": "Native science label, schematic detail or panel geometry.",
+      "native_names": [
+        "SCI_PATH_Inset"
+      ],
+      "build_strategy": "primitive",
+      "capabilities": [
+        "native_primitives"
+      ],
+      "foreground_occluders": [
+        "GranularBed/component"
+      ],
+      "protected_features": [],
+      "edit_operations": [
+        "move"
+      ]
+    },
+    {
+      "entity_id": "Footing",
+      "part_id": "art",
+      "geometry": "rect",
+      "role": "figure",
+      "strategy_rationale": "Native science label, schematic detail or panel geometry.",
+      "native_names": [
+        "SCI_PATH_Footing"
+      ],
+      "build_strategy": "primitive",
+      "capabilities": [
+        "native_primitives"
+      ],
+      "foreground_occluders": [],
+      "protected_features": [],
+      "edit_operations": [
+        "move"
+      ]
+    },
+    {
+      "entity_id": "Callout",
+      "part_id": "art",
+      "geometry": "unknown",
+      "role": "linework",
+      "strategy_rationale": "Native science label, schematic detail or panel geometry.",
+      "native_names": [
+        "SCI_PATH_Callout"
+      ],
+      "build_strategy": "primitive",
+      "capabilities": [
+        "native_primitives"
+      ],
+      "foreground_occluders": [],
+      "protected_features": [],
+      "edit_operations": [
+        "move"
+      ]
+    },
+    {
+      "entity_id": "Collar",
+      "part_id": "art",
+      "geometry": "curve",
+      "role": "figure",
+      "strategy_rationale": "Native science label, schematic detail or panel geometry.",
+      "native_names": [
+        "SCI_PATH_Collar"
+      ],
+      "build_strategy": "primitive",
+      "capabilities": [
+        "native_primitives"
+      ],
+      "foreground_occluders": [
+        "CollarDetail/art"
+      ],
+      "protected_features": [],
+      "edit_operations": [
+        "move"
+      ]
+    },
+    {
+      "entity_id": "CollarDetail",
+      "part_id": "art",
+      "geometry": "rect",
+      "role": "figure",
+      "strategy_rationale": "Native science label, schematic detail or panel geometry.",
+      "native_names": [
+        "SCI_PATH_CollarDetail"
+      ],
+      "build_strategy": "primitive",
+      "capabilities": [
+        "native_primitives"
+      ],
+      "foreground_occluders": [],
+      "protected_features": [],
+      "edit_operations": [
+        "move"
+      ]
+    },
+    {
+      "entity_id": "Title",
+      "part_id": "art",
+      "geometry": "text",
+      "role": "figure",
+      "strategy_rationale": "Native science label, schematic detail or panel geometry.",
+      "native_names": [
+        "SCI_TEXT_Title"
+      ],
+      "build_strategy": "native_text",
+      "capabilities": [
+        "native_text"
+      ],
+      "foreground_occluders": [],
+      "protected_features": [
+        {
+          "native_name": "SCI_TEXT_Title",
+          "reason": "Keep the process name and the packed-bed qualifier.",
+          "text": "Packed-bed water treatment"
+        }
+      ],
+      "edit_operations": [
+        "move",
+        "edit_text"
+      ]
+    },
+    {
+      "entity_id": "Subtitle",
+      "part_id": "art",
+      "geometry": "text",
+      "role": "figure",
+      "strategy_rationale": "Native science label, schematic detail or panel geometry.",
+      "native_names": [
+        "SCI_TEXT_Subtitle"
+      ],
+      "build_strategy": "native_text",
+      "capabilities": [
+        "native_text"
+      ],
+      "foreground_occluders": [],
+      "protected_features": [
+        {
+          "native_name": "SCI_TEXT_Subtitle",
+          "reason": "Keep the distinction between a conceptual diagram and measurements.",
+          "text": "Conceptual flow path and adsorbent packing"
+        }
+      ],
+      "edit_operations": [
+        "move",
+        "edit_text"
+      ]
+    },
+    {
+      "entity_id": "InsetTitle",
+      "part_id": "art",
+      "geometry": "text",
+      "role": "figure",
+      "strategy_rationale": "Native science label, schematic detail or panel geometry.",
+      "native_names": [
+        "SCI_TEXT_InsetTitle"
+      ],
+      "build_strategy": "native_text",
+      "capabilities": [
+        "native_text"
+      ],
+      "foreground_occluders": [],
+      "protected_features": [
+        {
+          "native_name": "SCI_TEXT_InsetTitle",
+          "reason": "Keep the connection between the inset and the packing.",
+          "text": "Packing detail"
+        }
+      ],
+      "edit_operations": [
+        "move",
+        "edit_text"
+      ]
+    },
+    {
+      "entity_id": "InsetCaption",
+      "part_id": "art",
+      "geometry": "text",
+      "role": "figure",
+      "strategy_rationale": "Native science label, schematic detail or panel geometry.",
+      "native_names": [
+        "SCI_TEXT_InsetCaption"
+      ],
+      "build_strategy": "native_text",
+      "capabilities": [
+        "native_text"
+      ],
+      "foreground_occluders": [],
+      "protected_features": [
+        {
+          "native_name": "SCI_TEXT_InsetCaption",
+          "reason": "Preserve the qualification that the particle arrangement is idealized.",
+          "text": "Idealized granule arrangement"
+        }
+      ],
+      "edit_operations": [
+        "move",
+        "edit_text"
+      ]
+    },
+    {
+      "entity_id": "ReservoirLabel",
+      "part_id": "art",
+      "geometry": "text",
+      "role": "figure",
+      "strategy_rationale": "Native science label, schematic detail or panel geometry.",
+      "native_names": [
+        "SCI_TEXT_ReservoirLabel"
+      ],
+      "build_strategy": "native_text",
+      "capabilities": [
+        "native_text"
+      ],
+      "foreground_occluders": [],
+      "protected_features": [
+        {
+          "native_name": "SCI_TEXT_ReservoirLabel",
+          "reason": "Preserve the identity of the upstream vessel.",
+          "text": "Feed reservoir"
+        }
+      ],
+      "edit_operations": [
+        "move",
+        "edit_text"
+      ]
+    },
+    {
+      "entity_id": "ColumnLabel",
+      "part_id": "art",
+      "geometry": "text",
+      "role": "figure",
+      "strategy_rationale": "Native science label, schematic detail or panel geometry.",
+      "native_names": [
+        "SCI_TEXT_ColumnLabel"
+      ],
+      "build_strategy": "native_text",
+      "capabilities": [
+        "native_text"
+      ],
+      "foreground_occluders": [],
+      "protected_features": [
+        {
+          "native_name": "SCI_TEXT_ColumnLabel",
+          "reason": "Adsorption identifies the separation process. Absorption has a different meaning.",
+          "text": "Adsorption column"
+        }
+      ],
+      "edit_operations": [
+        "move",
+        "edit_text"
+      ]
+    },
+    {
+      "entity_id": "TubeLabel",
+      "part_id": "art",
+      "geometry": "text",
+      "role": "figure",
+      "strategy_rationale": "Native science label, schematic detail or panel geometry.",
+      "native_names": [
+        "SCI_TEXT_TubeLabel"
+      ],
+      "build_strategy": "native_text",
+      "capabilities": [
+        "native_text"
+      ],
+      "foreground_occluders": [],
+      "protected_features": [
+        {
+          "native_name": "SCI_TEXT_TubeLabel",
+          "reason": "Keep the function of the transfer line.",
+          "text": "Transfer line"
+        }
+      ],
+      "edit_operations": [
+        "move",
+        "edit_text"
+      ]
+    },
+    {
+      "entity_id": "CollarTitle",
+      "part_id": "art",
+      "geometry": "text",
+      "role": "figure",
+      "strategy_rationale": "Native science label, schematic detail or panel geometry.",
+      "native_names": [
+        "SCI_TEXT_CollarTitle"
+      ],
+      "build_strategy": "native_text",
+      "capabilities": [
+        "native_text"
+      ],
+      "foreground_occluders": [],
+      "protected_features": [
+        {
+          "native_name": "SCI_TEXT_CollarTitle",
+          "reason": "Keep the coupling distinct from the transfer line.",
+          "text": "Inline coupling"
+        }
+      ],
+      "edit_operations": [
+        "move",
+        "edit_text"
+      ]
+    },
+    {
+      "entity_id": "Reservoir",
+      "part_id": "component",
+      "geometry": "cylinder_shell",
+      "strategy_rationale": "Projected reusable component with native editable appearance.",
+      "native_names": [
+        "SCI_GROUP_Component_Reservoir"
+      ],
+      "build_strategy": "procedural",
+      "capabilities": [
+        "projected_cylinder_shells"
+      ],
+      "foreground_occluders": [
+        "Transfer/pipe"
+      ],
+      "edit_operations": [
+        "move",
+        "scale",
+        "recolor"
+      ],
+      "protected_features": []
+    },
+    {
+      "entity_id": "Column",
+      "part_id": "component",
+      "geometry": "cylinder_shell",
+      "strategy_rationale": "Projected reusable component with native editable appearance.",
+      "native_names": [
+        "SCI_GROUP_Component_Column"
+      ],
+      "build_strategy": "procedural",
+      "capabilities": [
+        "projected_cylinder_shells"
+      ],
+      "foreground_occluders": [
+        "Transfer/pipe"
+      ],
+      "edit_operations": [
+        "move",
+        "scale",
+        "recolor"
+      ],
+      "protected_features": []
+    },
+    {
+      "entity_id": "GranularBed",
+      "part_id": "component",
+      "geometry": "sphere_array",
+      "strategy_rationale": "Projected reusable component with native editable appearance.",
+      "native_names": [
+        "SCI_GROUP_Component_GranularBed"
+      ],
+      "build_strategy": "procedural",
+      "capabilities": [
+        "projected_sphere_arrays"
+      ],
+      "foreground_occluders": [],
+      "edit_operations": [
+        "move",
+        "scale",
+        "recolor"
+      ],
+      "protected_features": []
+    },
+    {
+      "entity_id": "Transfer",
+      "part_id": "pipe",
+      "geometry": "curve",
+      "role": "linework",
+      "strategy_rationale": "Stroked cubic bounded by projected shell ports.",
+      "native_names": [
+        "SCI_PATH_Transfer"
+      ],
+      "build_strategy": "procedural",
+      "capabilities": [
+        "native_primitives",
+        "component_connections"
+      ],
+      "foreground_occluders": [
+        "Collar/art",
+        "CollarDetail/art"
+      ],
+      "edit_operations": [
+        "move",
+        "scale",
+        "recolor"
+      ],
+      "protected_features": []
+    }
+  ]
+}

@@ -1,5 +1,7 @@
 # SOC graphical abstract reconstruction
 
+After installation, run PowerShell at the Skill root. Set `$py = (Resolve-Path '.\.venv\Scripts\python.exe').Path` in each terminal.
+
 This example rebuilds a reference graphical abstract from editable rectangles,
 ellipses, paths and complete text blocks. The reference combines meteorological
 normalization, random forest diagrams, SHAP calibration and a GAM panel.
@@ -41,7 +43,7 @@ From the repository root on Windows with Illustrator open, use a fresh output
 directory for each run.
 
 ```powershell
-python examples/swarm_draw.py --scene-json examples/soc_graphical_abstract/scene.json --output-dir outputs/soc_swarm_01 --cursors 12 --duration 40 --start-delay 5
+& $py examples/swarm_draw.py --scene-json examples/soc_graphical_abstract/scene.json --output-dir outputs/soc_swarm_01 --cursors 12 --duration 40 --start-delay 5
 ```
 
 Illustrator creates a new document and fits the artboard. The program calculates
@@ -86,10 +88,18 @@ To generate command files and validate the scene without starting Illustrator,
 use the following command with a fresh directory.
 
 ```powershell
-python examples/swarm_draw.py --scene-json examples/soc_graphical_abstract/scene.json --output-dir outputs/soc_commands_01 --validate-only
+& $py examples/swarm_draw.py --scene-json examples/soc_graphical_abstract/scene.json --output-dir outputs/soc_commands_01 --validate-only
 ```
 
-## Observed run
+## Current and historical rendering
+
+The v0.5.0 Artwork replay of this scene produced 493 paths and 60 text frames.
+All 19 solid arrows were geometric paths. Edit their outlines directly or
+regenerate from the centerlines. For adjustable Stroke-panel endpoints, see
+[the supported native presets](../../docs/swarm_demo.md). The older run below
+used a different backend. Its timing applies only to that run.
+
+### Historical run
 
 The tested run used Windows, Python 3.9 and Illustrator 2022 version 26.3.1.
 It produced 493 paths, including 11 verified native gradient fills and 19 native

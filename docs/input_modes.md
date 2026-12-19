@@ -1,10 +1,20 @@
-# 两个入口，一个可编辑绘图引擎
+# 选择输入与执行方式
 
-## 参考图复刻
+[安装和首图](../README.zh-CN.md#安装) · [提示词库](prompts.md) · [验收教程](../README.zh-CN.md#验收保存后的图稿)
 
-Agent 查看用户提供的参考图，识别形状、文本块、箭头及相对关系，记录不确定之处，然后生成 `mode: reconstruct` 的 FigureSpec。
+自然语言和参考图是用户提供的输入。宿主助手理解科学含义和版式，按任务选择下面的执行入口。命令行本身不调用视觉模型、语言模型或 OCR。
 
-位置与尺寸采用相对于整个画布的 0–1 比例，由 Python 换算为 pt；字体大小和线宽仍为最终输出的 pt。第一版支持矩形、圆角矩形、椭圆、独立文本、折线及三角形箭头。照片、复杂插画、曲线、纹理和富文本公式尚未支持；不能把整张图片嵌入 AI 文件后声称已完成可编辑重建。
+| 任务 | 入口 | 先确认 |
+| --- | --- | --- |
+| 简单流程、已知节点位置 | [FigureSpec](../examples/render_spec.py) | 自动布局按顺序横排或竖排，连线只支持相邻节点。参考定位使用归一化坐标 |
+| 仪器、曲线、投影、局部渐变和遮挡 | [Artwork](../examples/render_artwork.py) | 先列科学部件与编辑需求，复用[组件、投影和端口](artwork_geometry.md)。在原始场景修改参数，再生成新文件 |
+| 已有矢量 SVG | [即时或逐元素导入](progressive_svg.md) | 仅支持规定子集，按[声明和几何证据](semantic_geometry.md)处理碎边。保护引线和有意义的独立标记 |
+| 需要展示过程 | [多鼠标](swarm_demo.md) 或 [单手执笔](../examples/draw_scene_with_pen.py) | 多光标适用于原生场景和支持的 SVG，单手执笔是 Artwork 演示，需要 FFmpeg |
+| 正式文件交付 | [统一验收](delivery_audit.md) | 绘制前选能力和编辑单元，预检计划。保存后重开副本，核对原始资料和回执。普通预览不等于验收 |
+
+## FigureSpec 参考定位
+
+将形状、文字和相对关系写入 `mode: reconstruct`。位置和宽高用画布的 0–1 比例，字号和线宽用 pt。矩形、圆角矩形、椭圆、独立文本、折线和箭头可在此表达。复杂曲线与插图优先评估 Artwork，照片与缺失数据不能靠导入位图变成可编辑对象。
 
 **文字完整性是默认要求：**
 
@@ -14,7 +24,7 @@ Agent 查看用户提供的参考图，识别形状、文本块、箭头及相�
 - 不对文字创建轮廓，不将文字栅格化。文字与背景可以编组，但编组不能代替单一文本框。
 - 仅将原图中独立的标签分为不同对象。识别不清的文字记录疑点，不擅自补写科研结论。
 - 当前为一个可编辑的点文本对象，支持内部换行；尚非可拖动文本区域后自动重排的 area text。
-- 当前统一左对齐多行内容，再把整个文字对象置于节点中央；混合字体、上下标、逐段对齐和段落重排留待后续。
+- FigureSpec 支持行距和段落对齐。Artwork 的部分行内样式与上下标见[文字契约](artwork_geometry.md)，不保证任意富文本公式原样导入。
 
 渲染器会读回 Illustrator 的 `textFrames`，逐一核对名称、完整内容和数量。参考图文字块数量应与生成的文本框数量一致。
 
@@ -33,33 +43,16 @@ Agent 查看用户提供的参考图，识别形状、文本块、箭头及相�
 
 以上是一个节点、一个文本对象、两行文字。
 
-## 自然语言创作
+## FigureSpec 自动流程
 
-Agent 从用户的想法中提取核心概念、数据流与因果关系，写成 `mode: create` 的 FigureSpec。输入只含语义节点、连接、样式及布局选择，Python 计算具体坐标。
-
-第一版自动布局仅支持按 nodes 顺序的横向／纵向流程，连接限相邻节点。复杂分支、环路和跳跃连接明确报错，防止画出穿过节点的错误线路。机制图需要后续补齐路由与科学图元。
-
-同一节点即使自动折成多行，也保持一个完整可编辑文本框。
-
-## 当前入口与未来 MCP
-
-```text
-参考图 ── Agent 视觉理解 ── reconstruct FigureSpec ─┐
-                                                  ├─ Python layout → JSX → Illustrator
-自然语言 ── Agent 语义理解 ── create FigureSpec ────┘
-```
-
-当前 `examples/render_spec.py` 是可供 Agent 调用的 CLI，**不会自行调用模型来识图或解析自然语言**。两个示例 JSON 是本次由 Agent 根据用户输入编写的。未来 Skill 负责理解／设计规则，MCP 封装相同的 `render_figure_spec()`，无需重写绘图引擎。
-
-运行：
+将步骤、相邻连线、布局方向和样式写入 `mode: create`。布局引擎计算坐标，复杂分支和环路需要另行设计。请在根目录按[安装说明](../README.zh-CN.md#安装)创建环境。
 
 ```powershell
-python -m pip install -r requirements.txt
-python examples/render_spec.py examples/specs/reference_demo.json --validate-only
-python examples/render_spec.py examples/specs/pm25_workflow.json --validate-only
-python examples/render_spec.py examples/specs/reference_demo.json
-python examples/render_spec.py examples/specs/pm25_workflow.json
-python -m unittest discover -s tests -v
+$py = (Resolve-Path '.\.venv\Scripts\python.exe').Path
+& $py examples/render_spec.py examples/specs/reference_demo.json --validate-only
+& $py examples/render_spec.py examples/specs/pm25_workflow.json --validate-only
+& $py examples/render_spec.py examples/specs/reference_demo.json
+& $py examples/render_spec.py examples/specs/pm25_workflow.json
 ```
 
 预期每次创建新文档，生成 AI、PNG、输入 spec、对象 registry 和 JSX 步骤日志。输出使用唯一文件名；任何目标已存在就拒绝覆盖。报错时检查 `logs/illustrator.log` 及输出旁的 `.jsx.log`。宿主崩溃不是 JSX try/catch 可以回滚的，必须先保存需要保留的文档并恢复 Illustrator，再重新运行到新的路径。

@@ -537,3 +537,53 @@ def test_drag_during_measurement_and_same_rectangle_after_resize(monkeypatch):
             canvas.refresh(events, history)
             assert events.get_nowait() == {'type': 'alignment', 'rectangle': rect, 'frame': resized}
             assert history == [rect]
+
+
+def test_presentation_timings_follow_lane_and_length_without_mutating_jobs(monkeypatch):
+    from copy import deepcopy
+    monkeypatch.syspath_prepend(str(ROOT / 'examples'))
+    with patch.dict(sys.modules, {'AppKit': Mock(NSView=object, NSWindow=object),
+                                  'Quartz': Mock(), 'objc': Mock()}):
+        from macos_overlay import presentation_waves
+        short = dict(agent=0, trace=[[.1, .1], [.15, .1]], indices=[0])
+        long = dict(short, trace=[[.1, .1], [.8, .1]])
+        waves = [[short, dict(short, agent=1)], [dict(long, agent=1)], [long]]
+        original = deepcopy(waves)
+        preview = presentation_waves(waves, None)
+        assert preview == presentation_waves(waves, None)
+        assert waves == original
+        first, second = preview[0]
+        assert first['timing'][0] != second['timing'][0]
+        assert first['timing'][1] < presentation_waves([[long]], None)[0][0]['timing'][1] <= 1
+        assert second['destination'] == long['trace'][0]
+        assert 'destination' not in first  # No lane 0 in the next wave.
+        assert 'destination' not in preview[-1][0]
+
+
+def test_lifted_cursor_keeps_current_trace_until_next_wave(monkeypatch):
+    monkeypatch.syspath_prepend(str(ROOT / 'examples'))
+    with patch.dict(sys.modules, {'AppKit': Mock(NSView=object, NSWindow=object),
+                                  'Quartz': Mock(), 'objc': Mock()}):
+        from macos_overlay import MacSwarmOverlay, presentation_waves
+        overlay = MacSwarmOverlay.__new__(MacSwarmOverlay)
+        overlay.canvas, overlay.screen, overlay.rectangle = Mock(), (0, 0, 800, 500), (100, 50, 500, 300)
+        overlay.origins, overlay.positions = {}, {}
+        overlay.wave_start, overlay.wave_seconds = 0, 1
+        a = dict(agent=1, trace=[[.1, .1], [.3, .1]], bounds=[.1, .1, .3, .1], indices=[0])
+        b = dict(a, bounds=[.6, .2, .8, .4], indices=[1])
+        scene = dict(width=500, height=300, items=[dict(kind='path'), dict(kind='text', rotation=90)])
+        (first,), (second,) = presentation_waves([[a], [b]], scene)
+        assert first['destination'] == pytest.approx((.7, .4))
+        last = .3
+        for t in (1, 1.2, 1.5, 10):
+            overlay.draw_cursor(first, t)
+            x, y = overlay.positions[1]
+            assert last < x < .7 and .1 < y < .4
+            assert overlay.canvas.create_line.call_args.args == pytest.approx((150, 80, 250, 80))
+            last = x
+        overlay.origins = dict(overlay.positions)
+        overlay.wave_start = 10
+        overlay.draw_cursor(second, 10)
+        assert overlay.positions == overlay.origins
+        overlay.draw_cursor(second, 12)
+        assert overlay.positions[1] == pytest.approx((.7, .2))

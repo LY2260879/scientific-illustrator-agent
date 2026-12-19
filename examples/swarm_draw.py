@@ -286,6 +286,9 @@ def render(args, prepared, units, events, ready, cancel, result, artwork=None):
                 if mac and not args.scene_json:
                     from macos_svg_traces import add_svg_traces
                     report['svg_contours'] = add_svg_traces(client, key, waves, units)
+                if mac:
+                    from macos_overlay import presentation_waves
+                    previews = presentation_waves(waves, scene if args.scene_json else None)
                 if cancel.wait(args.start_delay):
                     raise InterruptedError('Cancelled before drawing')
                 paths = texts = completed = 0
@@ -296,11 +299,7 @@ def render(args, prepared, units, events, ready, cancel, result, artwork=None):
                     seconds = args.duration / len(waves)
                     if track:
                         canvas.refresh(events, report['alignment_history'])
-                    presentation = jobs
-                    if mac and args.scene_json:
-                        from macos_overlay import _label_sweep
-                        presentation = [_label_sweep(job, scene['items'][job['indices'][-1]],
-                                                     scene['width'], scene['height']) for job in jobs]
+                    presentation = previews[number-1] if mac else jobs
                     events.put({'type': 'wave', 'jobs': presentation, 'seconds': seconds,
                                 'wave': number, 'waves': len(waves)})
                     if track:

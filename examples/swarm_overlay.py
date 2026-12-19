@@ -198,12 +198,14 @@ class SwarmOverlay:
                 self.deadline = time.perf_counter() + 3
 
     def draw_cursor(self, job, now):
+        elapsed = now - self.wave_start
+        progress = min(1, max(0, elapsed / self.wave_seconds))
+        self._draw_stroke(job, min(1, progress / .2), min(1, max(0, (progress - .2) / .8)))
+
+    def _draw_stroke(self, job, travel, drawing_progress, glide=0):
         worker = job['agent']
         color = COLORS[worker % len(COLORS)]
         bounds = job['bounds']
-        elapsed = now - self.wave_start
-        progress = min(1, max(0, elapsed / self.wave_seconds))
-        drawing_progress = min(1, max(0, (progress - .2) / .8))
         trace = job.get('trace')
         if trace:
             target, visited = trace_position(trace, drawing_progress)
@@ -213,10 +215,11 @@ class SwarmOverlay:
         else:
             target = perimeter(bounds, drawing_progress * .98)
         origin = self.origins.get(worker, (.08 + (worker % 6) * .16, .06))
-        travel = min(1, progress / .2)
         smooth = travel * travel * (3 - 2 * travel)
         position = (origin[0] + (target[0] - origin[0]) * smooth,
                     origin[1] + (target[1] - origin[1]) * smooth)
+        if glide:
+            position = tuple(a + (b - a) * glide for a, b in zip(target, job['destination']))
         self.positions[worker] = position
         x, y = self.point(*position)
         compact = job.get('compact', False)

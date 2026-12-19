@@ -51,6 +51,10 @@ The program only checks Accessibility permission. Grant it in **System Settings 
 
 Tracking uses the existing Illustrator view transform with a matching Accessibility frame. It can fit the new presentation document when the viewport would crop its artboard. An ambiguous initial match stops the run with a message. While the window moves, the overlay translates the last confirmed artboard on each frame. A resize can change the zoom, so the cursors hide until Illustrator confirms the new coordinates. Zoom or panel changes can briefly lag while the worker polls the view. Keep the whole artboard on the primary display.
 
+Mac cursors stagger their strokes and give long contours more time. While Illustrator commits a batch, a cursor with a job in the next batch glides toward its next starting point. It leaves the current trace in place until the next batch starts. The drawing order and the single JSX worker stay the same.
+
+Mac 上的光标错开起笔和收笔，长轮廓会分到更多时间。Illustrator 写入当前批次时，有下一笔的光标会保留当前轨迹，提前移向下一处起点。下一批开始后才描画新轨迹。实际绘制顺序和单线程写入方式保持不变。
+
 The overlay clips cursors to the artboard and masks normal windows above Illustrator. Illustrator may briefly select a new rounded rectangle. The Mac presentation clears only those handles from the current batch, leaving earlier selections alone. Switching apps or minimizing Illustrator hides the presentation. Rendering can continue in the background. Switching the active Illustrator document stops guarded writes. Use a single Illustrator main window.
 
 多光标命令与原项目一致。在主屏使用默认自动跟随时，需要调用方有「辅助功能」权限。也可以使用原来的手动框选或指定位置模式，这两种模式下请保持画板位置和缩放不变。默认模式下移动窗口时光标会跟随。窗口尺寸改变时光标暂时隐藏，重新确认画板位置后恢复。切换到其他应用或最小化 Illustrator 时隐藏光标，后台可继续绘图。更换活动文档会中止受保护的写入。演示窗口获得键盘焦点时可按 Esc 停止。

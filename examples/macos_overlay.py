@@ -12,7 +12,7 @@ import AppKit as ak
 import Quartz as cg
 import objc
 
-from swarm_overlay import SwarmOverlay
+from swarm_overlay import SwarmOverlay, perimeter
 
 
 @lru_cache(maxsize=64)
@@ -80,6 +80,41 @@ def _label_sweep(job, item, width, height):
     dx, dy = math.cos(angle), -math.sin(angle)
     half = min((right-x)*width/max(1e-9, abs(dx)), (bottom-y)*height/max(1e-9, abs(dy)))/2
     return dict(job, trace=[[cx+s*dx/width, cy+s*dy/height] for s in (-half, half)])
+
+
+def presentation_waves(waves, scene):
+    """Prepare marker timings and pen-up destinations without changing JSX jobs."""
+    previews = []
+    previous = {}
+    for number, wave in enumerate(waves):
+        jobs = []
+        for job in wave:
+            if 'agent' not in job:  # Execution-only jobs have no presentation cursor.
+                continue
+            if scene is not None:
+                job = _label_sweep(job, scene['items'][job['indices'][-1]], scene['width'], scene['height'])
+            agent, trace = job['agent'], job.get('trace')
+            if trace:
+                start = trace[0]
+                length = sum(math.dist(a, b) for a, b in zip(trace, trace[1:]))
+            else:
+                box = job['bounds']
+                start = perimeter(box, 0)
+                length = 2 * (box[2] - box[0] + box[3] - box[1])
+            # Stagger lanes deterministically. Long contours use more of the wave.
+            phase = (agent * .618034 + number * .381966) % 1
+            arrival = .12 + .16 * phase
+            finish = .68 + .16 * phase + .16 * length / (.12 + length)
+            jobs.append(dict(job, timing=(arrival, finish)))
+            if agent in previous:
+                prior = previous[agent]
+                end = prior['trace'][-1] if prior.get('trace') else perimeter(prior['bounds'], .98)
+                distance = math.dist(end, start)
+                prior['destination'] = start
+                prior['glide_seconds'] = .18 + .30 * distance / (.12 + distance)
+        previews.append(jobs)
+        previous = {job['agent']: job for job in jobs}
+    return previews
 
 
 def _intersect(a, b):
@@ -194,6 +229,28 @@ class MacSwarmOverlay(SwarmOverlay):
     def set_calibration(self, active):
         self.window.setIgnoresMouseEvents_(not active)
         self.drag_end = None
+
+    def draw_cursor(self, job, now):
+        if 'timing' not in job:
+            return super().draw_cursor(job, now)
+        arrival, finish = job['timing']
+        elapsed = max(0, now - self.wave_start)
+        phase = elapsed / self.wave_seconds
+        # Returning lanes continue from the last painted position. Give new
+        # cursors extra time to cross the board from the initial row.
+        delay = 0
+        if job['agent'] not in self.origins:
+            delay = (arrival - .12) / 2
+            arrival += .12
+        travel = min(1, max(0, (phase - delay) / (arrival - delay)))
+        stroke = min(1, max(0, (phase - arrival) / (finish - arrival)))
+        # Keep the finished trace visible while Illustrator commits. Only the
+        # marker approaches the next start, even if the write takes longer.
+        glide = 0
+        if phase > finish and 'destination' in job:
+            t = (elapsed - finish * self.wave_seconds) / job['glide_seconds']
+            glide = t*t / (1 + t*t)
+        self._draw_stroke(job, travel, stroke, glide)
 
     def draw_marker(self, worker, color, x, y, compact):
         # Keep labels on the board even when a lane reaches the bottom right.

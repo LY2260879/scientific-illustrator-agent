@@ -1,29 +1,29 @@
 ---
 name: scientific-illustrator-agent
-description: Create and verify editable scientific diagrams in Adobe Illustrator on Windows via Python and COM. Use for reference reconstruction, projected vessels, particle arrays and lattices, connected equipment, native labels and arrows, and multi-cursor demonstrations.
+description: Create and verify editable scientific diagrams in Adobe Illustrator on Windows or macOS via local Python and ExtendScript. Use for reference reconstruction, projected vessels, particle arrays and lattices, connected equipment, native labels and arrows, and multi-cursor demonstrations.
 ---
 
 # Scientific Illustrator Agent
 
-Version 0.5.0. Resolve relative paths against this skill directory. Native rendering uses the bundled Python CLI and a locally installed Illustrator on Windows. Desktop validation uses Illustrator 2022.
+Version 0.5.0. Resolve relative paths against this skill directory. Native rendering uses the bundled Python CLI and local desktop Illustrator. Windows selects COM and macOS selects AppleScript by platform.
 
 ## Prepare
 
-Use an available Windows Python 3.9+ with pywin32, Pydantic and Pillow. If dependencies are missing, create a local virtual environment and install `requirements.txt`; do not replace the user's global Python packages. See `README.md` for installation and COM troubleshooting.
+Use Python 3.9+ with the project's dependencies in an isolated environment. Install `requirements.txt` there if needed. Only Windows requires pywin32. Preserve existing environments. See [Mac setup](docs/macos.md) for shell commands, permissions and desktop checks.
 
-Run `python "<skill-directory>/examples/hello_illustrator.py" --connect-only` to check Illustrator. COM Dispatch can start Illustrator automatically. This does not guarantee the window is foreground. Never terminate Illustrator or repeatedly retry a failed mutation.
+Run `python "<skill-directory>/examples/hello_illustrator.py" --connect-only` to check Illustrator. This may launch Illustrator. If macOS asks, have the user authorize the calling app under Privacy & Security → Automation. Stop if authorization is denied. This does not guarantee the window is foreground. Never terminate Illustrator or repeatedly retry a failed mutation.
 
 ## Plan and verify formal AI deliveries
 
 Before drawing, run `python examples/verify_delivery.py catalog` from the Skill directory and select existing capabilities for the planned objects. For complex references identify each independently editable entity and part, the expected edit operations, protected scientific features, and foreground occluders. Prefer existing Artwork and FigureSpec geometry or a supported vector import. Record the reason and source evidence for any alternate route. Use local contour tracing only where the planned part needs it. An explanation in the plan cannot waive verification or clear a review finding.
 
-For Artwork, assess the science before assigning primitive types. For example, ask whether a round vessel has a supported orthographic projection, whether sites are equal-radius and disjoint in model space, and whether a routed line can follow two observed surface ports as one cubic. Discover dependencies and examples with `catalog --capability component_connections`. Run `recommend FACTS.json` on the observations and retain them as `capability_facts` in the scene. Reuse a component only if the compatible representation preserves scientific details and editing needs. Mark uncertain projection, depth, or ports as uncertain. Use a precise supported exclusion code and source evidence for a justified alternative. Review is required when the authored geometry independently indicates a likely omitted candidate. [Assessment fields and examples](docs/artwork_geometry.md#capability-preflight)
+Use a fresh directory per formal audit. Its receipt is named `delivery-audit.json`. For Artwork, assess the science before assigning primitive types. For example, ask whether a round vessel has a supported orthographic projection, whether sites are equal-radius and disjoint in model space, and whether a routed line can follow two observed surface ports as one cubic. Discover dependencies and examples with `catalog --capability component_connections`. Run `recommend FACTS.json` on the observations and retain them as `capability_facts` in the scene. Reuse a component only if the compatible representation preserves scientific details and editing needs. Mark uncertain projection, depth, or ports as uncertain. Use a precise supported exclusion code and source evidence for a justified alternative. Review is required when the authored geometry independently indicates a likely omitted candidate. [Assessment fields and examples](docs/artwork_geometry.md#capability-preflight)
 
 Validate the plan with `python examples/verify_delivery.py plan <plan.json>`. Use `--delivery-plan <plan.json>` with `render_artwork.py`, `swarm_draw.py`, `render_spec.py` or `progressive_svg.py` to record actual renderer capabilities and verify the saved AI. For external generation routes such as custom Python or JSX, run `python examples/verify_delivery.py verify <artwork.ai> <plan.json>` on the final saved document. The same verifier reopens a disposable copy and records the native mapping and editing evidence. See [the plan and delivery contract](docs/delivery_audit.md).
 
 Use `plan PLAN.json --scene SCENE.json` to preflight formal Artwork before opening Illustrator. Repair a closed path with a repeated first anchor before execution. Check cross-part occlusions and use `--delivery-plan` with `swarm_draw.py` for a formal native or SVG-copy presentation. The imported SVG reveal mode can produce a demonstration and carries a review status when a final audit is requested. Use a lightweight path when the request is only for a draft or demonstration.
 
-Report a formal delivery only when `python examples/verify_delivery.py check <artwork.ai> <plan.json>` accepts the verifier-generated `delivery-audit.json`. For Artwork and native swarm jobs append `--scene <original-source.json>` to check source identity, component parameters, port references and runtime bindings. Preserve that original input alongside the plan, audit and AI. Swarm's emitted `scene.json` contains flattened drawing commands. Resolve `REVIEW_REQUIRED` findings with object-specific evidence or revised construction and rerun verification. Report a draft if real desktop evidence or a passing audit is unavailable.
+Report a formal delivery only when `python examples/verify_delivery.py check <artwork.ai> <plan.json>` accepts the verifier-generated `delivery-audit.json`. For Artwork and native swarm jobs append `--scene <original-source.json>` to check source identity, component parameters, port references and runtime bindings. Preserve that original input alongside the plan, audit and AI. Record the project revision and Python environment. For an archived projection mismatch, [recheck with the original versions](docs/validation.md#projection-replay) and keep the old receipt intact. Swarm's emitted `scene.json` contains flattened drawing commands. Resolve `REVIEW_REQUIRED` findings with object-specific evidence or revised construction and rerun verification. Report a draft if real desktop evidence or a passing audit is unavailable.
 
 ## Overlapping objects and projected 3D references
 
@@ -42,6 +42,8 @@ For pipes between these component instances, declare surface ports and use `comp
 Identify the geometry and scientific role first, then use the fewest native objects that preserve meaning, appearance, and editability. A plain rectangular frame needs one closed PathItem with four anchors. Use a single editable path for simple circles, ellipses, polygons, and continuous Bézier curves. Reserve local tracing for boundaries that cannot be expressed faithfully with these primitives. In hybrid SVGs, classify and remove confirmed duplicate traces around a complete outline. Preserve separate scientific marks, projected faces, masks, and intentional compound paths by their role. Follow [semantic geometry and native QA](docs/semantic_geometry.md) to check object counts, continuity, and independent movement after reopening.
 
 ## Native text
+
+For bilingual figures choose an installed font with the required glyphs. Specify the font on each styled node as node styles replace scene defaults. Check the rendered preview for glyph substitution and unexpected line breaks.
 
 Create one editable TextFrame per semantic label. For a label such as `Recycled\nnutrients`, supply the complete string in one field. Keep independent labels separate. Specify paragraph leading and alignment when matching a reference. Confirm that all lines survive save and reopen in one frame, with the original font and placement. For SVG, encode supported lines in one authored `<text>` and keep independent `<text>` elements separate. See [the 3D and text contract](docs/artwork_geometry.md).
 
@@ -73,11 +75,11 @@ checks in `process.json`.
 
 ## Scope and limitations
 
-The CLI supports basic nodes, text and arrows, AI saving and PNG export. It does not call a language or vision model itself: the agent interprets the request and creates the spec. Do not claim pixel-exact reconstruction or original numerical data from a screenshot. Complex branched routing, full visual QC, PDF/SVG export and MCP are not implemented in this CLI.
+The CLI supports basic nodes, text and arrows, AI saving and PNG export. It does not call a language or vision model itself: the agent interprets the request and creates the spec. Do not claim pixel-exact reconstruction or original numerical data from a screenshot. Complex branched routing, full visual QC and MCP are not implemented in this CLI.
 
 ## Sequential element construction（逐元素叠加）
 
-Use `examples/progressive_svg.py` for an existing vector SVG, including detailed vector artwork. This is an additional SVG entry point, not automatic bitmap tracing. It starts Illustrator through COM, opens a temporary SVG source, then copies actual graphical groups into a fresh destination document in order. It closes only the temporary source. No selection-dependent operation or raster reveal is used.
+Use `examples/progressive_svg.py` for an existing vector SVG, including detailed vector artwork. This is an additional SVG entry point, not automatic bitmap tracing. It uses the local Illustrator bridge, opens a temporary SVG source, then copies actual graphical groups into a fresh destination document in order. It closes only the temporary source. No selection-dependent operation or raster reveal is used.
 
 Always produce `progressive.ai` and `final.png`. Choose the mode from the user's intent:
 
@@ -110,10 +112,14 @@ python examples/swarm_draw.py --scene-json examples/soc_graphical_abstract/scene
 ```
 
 The optional mode accepts native primitive scenes and the existing SVG subset.
-One COM worker creates real vector objects in spatial waves while a local Tk
-overlay animates their presentation cursors. Describe the cursor count and COM
-execution accurately when discussing agents or concurrency. The scene and JSX
+For a presentation of the same figure, plan an Artwork scene or preflight a supported SVG in a separate directory first. A FigureSpec JSON is not a swarm scene. A generated SVG may be outside the importer subset. Count the independently drawable units before promising a specific number of visible cursors.
+
+One worker creates real vector objects in spatial waves. The scene and JSX
 renderer are cached once, followed by small index-only drawing commands.
+Windows uses Tk. The [Mac overlay](docs/macos.md#cursor-presentation) uses
+AppKit and tracks the primary display by default with Accessibility permission.
+Use `--manual-align` for drag calibration or `--artboard-rect X Y WIDTH HEIGHT`
+for a known fixed rectangle in logical points. Neither fallback needs Accessibility.
 
 Represent a connector as one semantic `kind: "arrow"`. Supply its full route and
 any measured Bezier handles, head width and depth. Solid triangular arrows use
@@ -124,8 +130,7 @@ For an adjustable Stroke-panel arrow, use a supported bundled style with
 `arrow_backend: "native"`. See `docs/swarm_demo.md` for dimensions, fallback
 behavior and the desktop regression command.
 
-Alignment is automatic on supported Windows Illustrator canvases. Keep the
-view fixed while drawing. `--manual-align` provides drag calibration, and Esc
-cancels between waves. Each run needs a fresh output directory. Inspect
+Windows aligns once on supported Illustrator canvases. Keep the view fixed
+unless using Mac tracking. Esc cancels between waves with the Mac overlay focused or during a Windows presentation. Each run needs a fresh output directory. Inspect
 `final.png` and the verified object/text counts in `process.json`, then deliver
 `swarm.ai`. Native scene mode also emits `commands.jsx` for direct COM replay.

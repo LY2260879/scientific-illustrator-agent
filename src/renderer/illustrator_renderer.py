@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -103,7 +104,11 @@ def render_figure_spec(spec: FigureSpec, output: Path) -> dict[str, Any]:
             app.activeDocument.exportFile(file, ExportType.PNG24, options);
             return file.fsName;
         }());""".replace("PATH", jsx_literal(paths["png"].as_posix()))
-        client.execute_jsx(preview_script)
+        if sys.platform == "darwin":
+            from illustrator.macos import _export_png
+            _export_png(client, paths["png"], 150)
+        else:
+            client.execute_jsx(preview_script)
         if not paths["png"].is_file() or paths["png"].stat().st_size == 0:
             raise IllustratorError(f"Preview missing: {paths['png']}")
         report = {"document": str(output), "version": client.get_version(), "mode": spec.mode,

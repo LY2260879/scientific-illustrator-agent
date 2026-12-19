@@ -1,6 +1,6 @@
-"""Small, synchronous COM bridge compatible with Python 3.9 and legacy JSX.
+"""Synchronous Illustrator bridge compatible with Python 3.9 and legacy JSX.
 
-Use one client on one thread. Disconnect releases COM references; it never quits
+Use one client on one thread. Disconnect releases session references; it never quits
 Illustrator. Mutations target the document created by this client, not selection.
 """
 
@@ -84,7 +84,9 @@ def describe_com_error(exc: Exception) -> str:
 class IllustratorClient:
     """Dispatch Illustrator.Application and execute scripts on an owned document."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, timeout=60) -> None:
+        self._timeout = timeout
+        self._mac = None
         self._app: Any = None
         self._document: Any = None
         self._pythoncom: Any = None
@@ -99,6 +101,14 @@ class IllustratorClient:
         """Connect or launch Illustrator without opening or modifying documents."""
         self._check_thread()
         if self._app is not None:
+            return self
+        if sys.platform == "darwin":
+            from .macos import AppleScriptSession
+            session = AppleScriptSession(self._timeout)
+            version = session.execute("app.version;")
+            self._app = self._mac = session
+            self._thread_id = threading.get_ident()
+            LOGGER.info("Connected to Illustrator %s via AppleScript", version)
             return self
         if sys.platform != "win32":
             raise IllustratorError("Illustrator COM requires Windows and a local desktop session.",code='DESKTOP_SESSION_UNAVAILABLE')
@@ -121,6 +131,12 @@ class IllustratorClient:
     def disconnect(self) -> None:
         """Release this client's references; leave Illustrator and documents open."""
         self._check_thread()
+        if self._mac is not None and self._document is not None:
+            try:
+                self._mac.release(self._active_guard)
+            except IllustratorError as exc:
+                LOGGER.warning("Could not release Illustrator session references: %s", exc)
+        self._mac = self._active_guard = None
         self._document = None
         self._app = None
         if self._pythoncom is not None:
@@ -137,7 +153,10 @@ class IllustratorClient:
     def get_version(self) -> str:
         """Read the actual installed application version."""
         try:
-            return str(self._require_app().Version)
+            app = self._require_app()
+            if self._mac is not None:
+                return self._mac.execute("app.version;")
+            return str(app.Version)
         except IllustratorError:
             raise
         except Exception as exc:
@@ -147,11 +166,15 @@ class IllustratorClient:
         """Execute trusted internal JSX, with errors and timings in the log.
 
         This is a developer escape hatch, not an agent-facing arbitrary-JS tool.
-        Scripts are not retried: a failed COM call may already have made changes.
+        Scripts are not retried: a failed desktop call may already have made changes.
         """
         app = self._require_app()
         if not script.strip():
             raise ValueError("JSX cannot be empty")
+        if self._mac is not None:
+            if owned_document and self._document is None:
+                raise IllustratorError("Create a new owned document before drawing or saving.")
+            return self._mac.execute(script, owned_document)
         started = time.perf_counter()
         LOGGER.debug("Generated JSX:\n%s", script)
         try:
@@ -192,9 +215,15 @@ class IllustratorClient:
             self.execute_jsx('delete $.global['+jsx_literal(key)+']; "guard released";',owned_document=False)
 
     def create_document(self, width: float = 520, height: float = 300) -> Any:
-        """Create a fresh RGB document in points and retain its COM reference."""
+        """Create a fresh RGB document in points and retain its identity (the Mac return value is its name)."""
         if not all(math.isfinite(v) and 1 <= v <= 16383 for v in (width, height)):
             raise ValueError("Document dimensions must be finite and between 1 and 16383 pt")
+        if self._mac is not None:
+            self._check_thread()
+            if self._active_guard is not None:
+                raise IllustratorError("Release the active document lock before creating another document.")
+            self._document = self._mac.create(width, height)
+            return self._document
         self.execute_jsx(
             f"app.documents.add(DocumentColorSpace.RGB, {jsx_literal(width)}, {jsx_literal(height)}); app.activeDocument.name;",
             owned_document=False,
@@ -206,8 +235,10 @@ class IllustratorClient:
             raise IllustratorError(f"Document created but reference retrieval failed: {describe_com_error(exc)}") from exc
 
     def get_active_document(self) -> Any:
-        """Return a read-only caller reference or None; does not adopt ownership."""
+        """Return a reference (name on Mac) or None; does not adopt ownership."""
         app = self._require_app()
+        if self._mac is not None:
+            return self._mac.execute("app.documents.length ? app.activeDocument.name : '';") or None
         try:
             return app.ActiveDocument if app.Documents.Count else None
         except Exception as exc:

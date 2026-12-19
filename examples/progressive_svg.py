@@ -85,6 +85,18 @@ def prepare_svg(source: Path, target: Path) -> int:
     return count
 
 
+def position_svg_copy(source):
+    """Keep the group's geometric origin relative to its artboard after duplication."""
+    if sys.platform != 'darwin':
+        return 'added.position=[db[0]+x,db[1]+y];'
+    # On Mac, setting position can offset a stroked group by half a stroke.
+    # Translate between like-for-like bounds instead, without changing paint.
+    return """var a=ORIGINAL.geometricBounds, b=added.geometricBounds;
+        var dx=(a[0]-sb[0])-(b[0]-db[0]), dy=(a[1]-sb[1])-(b[1]-db[1]);
+        if(Math.abs(dx)>.0001 || Math.abs(dy)>.0001) added.translate(dx,dy);
+    """.replace('ORIGINAL', source)
+
+
 def verify_svg_geometry(client, prepared):
     """Inspect the declared outlines in the actual Illustrator destination."""
     audit = prepared.with_suffix('.geometry.json')
@@ -118,6 +130,9 @@ def export_png(client: IllustratorClient, path: Path, *, scale: int = 100) -> No
     """Capture the actual cumulative artboard without altering vector objects."""
     if type(scale) is not int or not 1 <= scale <= 400:
         raise ValueError('PNG scale must be an integer between 1 and 400 percent')
+    if sys.platform == 'darwin':
+        from illustrator.macos import _export_png
+        return _export_png(client, path, scale)
     script = '''(function(path,scale) {
         var f=new File(path); if(f.exists) throw new Error('Output exists');
         var o=new ExportOptionsPNG24(); o.antiAliasing=true; o.transparency=false;
@@ -217,7 +232,7 @@ def main() -> int:
                         var original=source.groupItems.getByName(name);
                         var x=original.left-sb[0], y=original.top-sb[1];
                         var added=original.duplicate(layer,ElementPlacement.PLACEATBEGINNING);
-                        added.position=[db[0]+x,db[1]+y];
+                        POSITION_COPY
                         if(p.redraw_each){dest.activate();app.redraw();}
                         if(p.delay) $.sleep(p.delay);
                     }
@@ -225,7 +240,7 @@ def main() -> int:
                     if(layer.groupItems.length!==p.stop) throw new Error('Group count mismatch');
                     if(dest.rasterItems.length || dest.placedItems.length) throw new Error('Raster output');
                     return dest.pathItems.length+'|'+dest.textFrames.length;
-                })(DATA);'''.replace('DATA',jsx_literal(payload))
+                })(DATA);'''.replace('POSITION_COPY', position_svg_copy('original')).replace('DATA',jsx_literal(payload))
                 paths,texts=map(int,client.execute_jsx(script).split('|'))
                 if capture:
                     frame=frame_dir/f'frame_{len(frames):04d}.png'

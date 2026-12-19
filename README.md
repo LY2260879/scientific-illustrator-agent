@@ -6,13 +6,11 @@ English · [简体中文](README.zh-CN.md) · [![Release](https://img.shields.io
 
 [Install](#installation) · [Draw your first figure](#first-figure) · [Try the water example](#verify-a-saved-figure) · [Prompt gallery](docs/prompts.md) · [Release notes](CHANGELOG.md)
 
-![A packed-bed water treatment diagram with two connected vessels and an inset of idealized granules](docs/examples/water.png)
+## Multi-cursor swarm demo
 
-| Coupling visible | Coupling hidden |
-| :---: | :---: |
-| ![Orange coupling covering the middle of a curved transfer line](docs/examples/pipe-covered.png) | ![Continuous pipe exposed when the two coupling shapes are hidden](docs/examples/pipe-revealed.png) |
+https://github.com/user-attachments/assets/ee5a36a9-d238-44db-8cca-ce4f40893d63
 
-**One pipe, one curve.** These details were exported from a reopened Illustrator copy. Hiding the orange coupling reveals a single Bézier path connecting both vessels. Restoring it reproduced the original detail pixel for pixel. The packing is illustrative.
+Watch the SOC graphical abstract take shape in Illustrator. Colored cursors show where each batch is drawn. You can edit individual paths and text in the finished figure. [Run the demo](#optional-multi-cursor-demonstration)
 
 ## Design Philosophy · 设计理念
 
@@ -23,6 +21,8 @@ English · [简体中文](README.zh-CN.md) · [![Release](https://img.shields.io
 ## Minimum Sufficient Object Representation
 
 Start with what the scientist needs to change. A panel can be one closed path with a stroke and fill. A multiline label belongs in one text frame. Separate particles, holes, projected faces and leader lines may each carry meaning. Preserve them, the continuity of curves and the stacking order. Use local tracing when the boundary calls for it. [How duplicate outlines are handled](docs/semantic_geometry.md)
+In the [water treatment example](#verify-a-saved-figure), the coupling sits above the pipe. Hide or move the coupling and the pipe still connects both vessels as a single Bézier curve with just two anchors.
+
 
 ## Installation
 

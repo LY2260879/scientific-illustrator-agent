@@ -18,11 +18,63 @@ https://github.com/user-attachments/assets/ee5a36a9-d238-44db-8cca-ce4f40893d63
 >
 > **让复杂的科学思想既能被准确理解，又能以富有美感和创造力的方式呈现。**
 
+## How It Works · 工作原理
+
+```mermaid
+flowchart TD
+    A[宿主理解需求与参考图] --> B[确定可编辑部件和几何结构]
+    B --> F[FigureSpec · 布局]
+    B --> G[Artwork · 投影和端口]
+    B --> S[SVG · 校验与声明式轮廓检查]
+    F --> N[原生绘制]
+    G --> N
+    G --> W[可选多光标分批执行]
+    S --> W
+    S --> I[即时或逐元素导入]
+    N --> X[Python · COM · JSX]
+    W --> X
+    I --> X
+    X --> D[Illustrator · AI 与 PNG]
+    B --> P[正式任务的计划与预检]
+    P --> V[重开副本并测试编辑]
+    D --> V
+    E[外部 AI 与证据] --> V
+    V --> R[核对回执与适用的原始场景绑定]
+```
+
+正式任务先准备并预检编辑计划，快速预览可省略。原生多光标任务要保留展开前的输入，另存展平后的场景。SVG 显隐演示仍需复核。
+
+几何检查核对受支持的对象结构，选配的参考图探针比较对齐画面的指定像素，交付验收检查声明的编辑操作与文件身份。视觉保真度和科学含义仍需人工复核。命令行没有内置 OCR 或语言模型，截图无法可靠恢复原始测量数据。
+
+[选择绘图入口](docs/input_modes.md) · [几何和参数](docs/artwork_geometry.md) · [科研绘图库](docs/knowledge/README.md) · [测试说明](docs/validation.md)
+
 ## 最小充分对象表达 · Minimum Sufficient Object Representation
 
 先弄清研究者下一步要改什么。面板的填色和描边可以交给同一条闭合路径，多行标签可以放在一个文字框里。颗粒、孔洞、投影面和引出线可能各有科学意义，需要分别保留。保持曲线连续，按遮挡关系分层和编组。复杂边界需要时可局部辅助描摹。[重复轮廓如何处理](docs/semantic_geometry.md)
 在[水处理装置示例](#验收保存后的图稿)中，接头与管线分层绘制。隐藏或移动接头后，两只容器之间的管线仍是一条完整的贝塞尔曲线，只有两个锚点。
 
+
+## 案例与能力范围
+
+| 任务 | 示例 | 能力边界 |
+| --- | --- | --- |
+| 设计技术路线或复刻简单布局 | [PM2.5](examples/specs/pm25_workflow.json) · [参考图定位](examples/specs/reference_demo.json) | FigureSpec 支持横向或纵向相邻节点自动布局，以及按画布比例定位。 |
+| 重建复杂科研插图 | [SOC 图形摘要与原图](examples/soc_graphical_abstract/README.md) | 宿主理解参考图，Artwork 保留可编辑文字、路径和渐变。SOC 案例的曲线与纹理为视觉近似。 |
+| 绘制立体投影和遮挡 | [弧形箭头](examples/specs/projected_curved_arrow.json) · [棱柱](docs/occlusion.md) | 直箭头、平面内圆弧箭头和长方体共享相机，跨对象遮挡需明确指定。 |
+| 组合仪器与颗粒 | [容器](examples/specs/component_water.json) · [晶格](examples/specs/component_materials.json) | 正交投影圆柱壳体、等径球和端口间单段三次曲线。变更参数后重新生成，管端才会跟随更新。 |
+| 整理已有 SVG | [逐元素绘制](docs/progressive_svg.md) | 支持部分矢量 SVG。可从导入副本中清理已确认的重复轮廓，有歧义的标记需复核。 |
+
+### 多鼠标绘制演示
+
+运行前，请按[安装说明](#安装)在当前 PowerShell 窗口中设置 `$py`。
+
+最大化 Illustrator，保持画布视图不变，使用新的输出目录。一个 COM 工作线程分批创建原生对象，Tk 叠加层展示 2–30 个彩色光标。按 Esc 可在批次之间停止。
+
+```powershell
+& $py examples/swarm_draw.py --scene-json examples/specs/projected_solids.json --output-dir outputs/swarm_01 --cursors 4 --duration 5 --start-delay 1
+```
+
+[观看 SOC 绘制录像](https://github.com/user-attachments/assets/ee5a36a9-d238-44db-8cca-ce4f40893d63) · [光标控制说明](docs/swarm_demo.md) · [Windows DLL 排错](docs/validation.md#pywin32) · [SOC 静态预览](examples/soc_graphical_abstract/preview.png)
 
 ## 安装
 
@@ -75,56 +127,6 @@ $ai = 'outputs/water/artwork.ai'
 - **自己试改。** 在 AI 副本的图层面板里隐藏 `SCI_PATH_Collar` 和 `SCI_PATH_CollarDetail`，选中 `SCI_PATH_Transfer`，检查整条曲线的两个锚点。恢复接头，再用文字工具试改 `SCI_TEXT_ColumnLabel`。
 - **核对记录。** 实测 37 个原生叶对象全部映射到 18 个部件，执行了 40 项移动、缩放、改色、改字和隐藏探针。计划保护 8 个文字框的原文。例如 Adsorption 指吸附，Absorption 指吸收，一字之差就改变了科学含义。
 - **保留输入。** 原始场景、计划、AI 和 `delivery-audit.json` 放在一起保存。`check` 读取既有证据，不重新执行桌面编辑。修改后需重新验收。只有状态为 `PASSED` 且核对成功才能正式交付。遇到 `REVIEW_REQUIRED` 或 `FAILED` 请查看具体原因。[验收说明](docs/delivery_audit.md)
-
-## 案例与能力范围
-
-| 任务 | 示例 | 能力边界 |
-| --- | --- | --- |
-| 设计技术路线或复刻简单布局 | [PM2.5](examples/specs/pm25_workflow.json) · [参考图定位](examples/specs/reference_demo.json) | FigureSpec 支持横向或纵向相邻节点自动布局，以及按画布比例定位。 |
-| 重建复杂科研插图 | [SOC 图形摘要与原图](examples/soc_graphical_abstract/README.md) | 宿主理解参考图，Artwork 保留可编辑文字、路径和渐变。SOC 案例的曲线与纹理为视觉近似。 |
-| 绘制立体投影和遮挡 | [弧形箭头](examples/specs/projected_curved_arrow.json) · [棱柱](docs/occlusion.md) | 直箭头、平面内圆弧箭头和长方体共享相机，跨对象遮挡需明确指定。 |
-| 组合仪器与颗粒 | [容器](examples/specs/component_water.json) · [晶格](examples/specs/component_materials.json) | 正交投影圆柱壳体、等径球和端口间单段三次曲线。变更参数后重新生成，管端才会跟随更新。 |
-| 整理已有 SVG | [逐元素绘制](docs/progressive_svg.md) | 支持部分矢量 SVG。可从导入副本中清理已确认的重复轮廓，有歧义的标记需复核。 |
-
-### 多鼠标绘制演示
-
-最大化 Illustrator，保持画布视图不变，使用新的输出目录。一个 COM 工作线程分批创建原生对象，Tk 叠加层展示 2–30 个彩色光标。按 Esc 可在批次之间停止。
-
-```powershell
-& $py examples/swarm_draw.py --scene-json examples/specs/projected_solids.json --output-dir outputs/swarm_01 --cursors 4 --duration 5 --start-delay 1
-```
-
-[观看 SOC 绘制录像](https://github.com/user-attachments/assets/ee5a36a9-d238-44db-8cca-ce4f40893d63) · [光标控制说明](docs/swarm_demo.md) · [Windows DLL 排错](docs/validation.md#pywin32) · [SOC 静态预览](examples/soc_graphical_abstract/preview.png)
-
-## 架构
-
-```mermaid
-flowchart TD
-    A[宿主理解需求与参考图] --> B[确定可编辑部件和几何结构]
-    B --> F[FigureSpec · 布局]
-    B --> G[Artwork · 投影和端口]
-    B --> S[SVG · 校验与声明式轮廓检查]
-    F --> N[原生绘制]
-    G --> N
-    G --> W[可选多光标分批执行]
-    S --> W
-    S --> I[即时或逐元素导入]
-    N --> X[Python · COM · JSX]
-    W --> X
-    I --> X
-    X --> D[Illustrator · AI 与 PNG]
-    B --> P[正式任务的计划与预检]
-    P --> V[重开副本并测试编辑]
-    D --> V
-    E[外部 AI 与证据] --> V
-    V --> R[核对回执与适用的原始场景绑定]
-```
-
-正式任务先准备并预检编辑计划，快速预览可省略。原生多光标任务要保留展开前的输入，另存展平后的场景。SVG 显隐演示仍需复核。
-
-几何检查核对受支持的对象结构，选配的参考图探针比较对齐画面的指定像素，交付验收检查声明的编辑操作与文件身份。视觉保真度和科学含义仍需人工复核。命令行没有内置 OCR 或语言模型，截图无法可靠恢复原始测量数据。
-
-[选择绘图入口](docs/input_modes.md) · [几何和参数](docs/artwork_geometry.md) · [科研绘图库](docs/knowledge/README.md) · [测试说明](docs/validation.md)
 
 ## 常见问题
 

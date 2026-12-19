@@ -18,11 +18,63 @@ Watch the SOC graphical abstract take shape in Illustrator. Colored cursors show
 >
 > **让复杂的科学思想既能被准确理解，又能以富有美感和创造力的方式呈现。**
 
+## How It Works · 工作原理
+
+```mermaid
+flowchart TD
+    A[Agent interprets request and reference] --> B[Select editable parts and geometry]
+    B --> F[FigureSpec · layout]
+    B --> G[Artwork · projections and ports]
+    B --> S[SVG · validate and check declared outlines]
+    F --> N[Native drawing]
+    G --> N
+    G --> W[Optional multi-cursor batches]
+    S --> W
+    S --> I[Instant or progressive import]
+    N --> X[Python · COM · JSX]
+    W --> X
+    I --> X
+    X --> D[Illustrator · AI and PNG]
+    B --> P[Formal plan and preflight]
+    P --> V[Reopen copy and test edits]
+    D --> V
+    E[External AI and evidence] --> V
+    V --> R[Check receipt and applicable source bindings]
+```
+
+Prepare the edit plan before formal rendering. A quick preview can omit that step. For native multi-cursor jobs retain the original input alongside the flattened scene. SVG reveal mode still requires review.
+
+Geometry checks cover supported object structure. Optional reference probes compare selected pixels on aligned images. A passing delivery audit covers declared edits and file identity. Human review remains essential for scientific meaning and visual fidelity. The CLI has no built-in OCR or language model. Original measurements cannot be recovered reliably from a screenshot.
+
+[Input modes](docs/input_modes.md) · [Geometry and parameters](docs/artwork_geometry.md) · [Research drawing library](docs/knowledge/README.md) · [Validation](docs/validation.md)
+
 ## Minimum Sufficient Object Representation
 
 Start with what the scientist needs to change. A panel can be one closed path with a stroke and fill. A multiline label belongs in one text frame. Separate particles, holes, projected faces and leader lines may each carry meaning. Preserve them, the continuity of curves and the stacking order. Use local tracing when the boundary calls for it. [How duplicate outlines are handled](docs/semantic_geometry.md)
 In the [water treatment example](#verify-a-saved-figure), the coupling sits above the pipe. Hide or move the coupling and the pipe still connects both vessels as a single Bézier curve with just two anchors.
 
+
+## Gallery and capabilities
+
+| Task | Example | Scope |
+| --- | --- | --- |
+| Plan a workflow or reconstruct a simple layout | [PM2.5](examples/specs/pm25_workflow.json) · [Reference diagram](examples/specs/reference_demo.json) | FigureSpec supports adjacent steps in horizontal or vertical auto-layout and normalized reference placement. |
+| Rebuild a complex illustration | [SOC graphical abstract and reference](examples/soc_graphical_abstract/README.md) | The agent interprets the reference. Artwork retains editable labels, paths and gradients. The SOC curves and textures are visual approximations. |
+| Project solids and preserve occlusion | [Curved arrow](examples/specs/projected_curved_arrow.json) · [Prism](docs/occlusion.md) | Straight or circular-bend arrows and cuboids use a shared camera. Author inter-object stacking explicitly. |
+| Assemble instruments or particles | [Vessels](examples/specs/component_water.json) · [Lattices](examples/specs/component_materials.json) | Orthographic cylindrical shells, equal-radius spheres and one cubic per port connection. Regenerate from source to update connections after parameter changes. |
+| Clean up an existing SVG | [Progressive drawing](docs/progressive_svg.md) | Supported vector subset only. Confirmed duplicate edges can be removed from the import copy. Check ambiguous marks manually. |
+
+### Optional multi-cursor demonstration
+
+Before running the demo, follow the [installation steps](#installation) to set `$py` in your current PowerShell session.
+
+Maximize Illustrator, keep the view fixed and use an unused output folder. One COM worker creates real objects in batches. A Tk overlay animates 2–30 cursors. Press Esc to cancel between batches.
+
+```powershell
+& $py examples/swarm_draw.py --scene-json examples/specs/projected_solids.json --output-dir outputs/swarm_01 --cursors 4 --duration 5 --start-delay 1
+```
+
+[Watch the SOC recording](https://github.com/user-attachments/assets/ee5a36a9-d238-44db-8cca-ce4f40893d63) · [Cursor controls](docs/swarm_demo.md) · [Windows DLL help](docs/validation.md#pywin32) · [SOC preview](examples/soc_graphical_abstract/preview.png)
 
 ## Installation
 
@@ -75,56 +127,6 @@ $ai = 'outputs/water/artwork.ai'
 - **Inspect the drawing.** On a copy, hide `SCI_PATH_Collar` and `SCI_PATH_CollarDetail` in the Layers panel. Select `SCI_PATH_Transfer`. It has two anchors. Restore both shapes and edit `SCI_TEXT_ColumnLabel` with the Type tool.
 - **Check the evidence.** Our run mapped 37 native leaves to 18 parts and ran 40 probes, including moves, scaling, recoloring, text edits and hiding foreground objects. The plan protects all eight text values. “Adsorption” and “Absorption” would describe different processes.
 - **Keep the inputs.** Store the original scene, plan, AI and `delivery-audit.json` together. `check` reads evidence. It does not rerun desktop edits. Changed inputs require fresh verification. Only report a formal pass after `PASSED` and a successful check. Investigate `REVIEW_REQUIRED` or `FAILED`. [Delivery contract](docs/delivery_audit.md)
-
-## Gallery and capabilities
-
-| Task | Example | Scope |
-| --- | --- | --- |
-| Plan a workflow or reconstruct a simple layout | [PM2.5](examples/specs/pm25_workflow.json) · [Reference diagram](examples/specs/reference_demo.json) | FigureSpec supports adjacent steps in horizontal or vertical auto-layout and normalized reference placement. |
-| Rebuild a complex illustration | [SOC graphical abstract and reference](examples/soc_graphical_abstract/README.md) | The agent interprets the reference. Artwork retains editable labels, paths and gradients. The SOC curves and textures are visual approximations. |
-| Project solids and preserve occlusion | [Curved arrow](examples/specs/projected_curved_arrow.json) · [Prism](docs/occlusion.md) | Straight or circular-bend arrows and cuboids use a shared camera. Author inter-object stacking explicitly. |
-| Assemble instruments or particles | [Vessels](examples/specs/component_water.json) · [Lattices](examples/specs/component_materials.json) | Orthographic cylindrical shells, equal-radius spheres and one cubic per port connection. Regenerate from source to update connections after parameter changes. |
-| Clean up an existing SVG | [Progressive drawing](docs/progressive_svg.md) | Supported vector subset only. Confirmed duplicate edges can be removed from the import copy. Check ambiguous marks manually. |
-
-### Optional multi-cursor demonstration
-
-Maximize Illustrator, keep the view fixed and use an unused output folder. One COM worker creates real objects in batches. A Tk overlay animates 2–30 cursors. Press Esc to cancel between batches.
-
-```powershell
-& $py examples/swarm_draw.py --scene-json examples/specs/projected_solids.json --output-dir outputs/swarm_01 --cursors 4 --duration 5 --start-delay 1
-```
-
-[Watch the SOC recording](https://github.com/user-attachments/assets/ee5a36a9-d238-44db-8cca-ce4f40893d63) · [Cursor controls](docs/swarm_demo.md) · [Windows DLL help](docs/validation.md#pywin32) · [SOC preview](examples/soc_graphical_abstract/preview.png)
-
-## Architecture
-
-```mermaid
-flowchart TD
-    A[Agent interprets request and reference] --> B[Select editable parts and geometry]
-    B --> F[FigureSpec · layout]
-    B --> G[Artwork · projections and ports]
-    B --> S[SVG · validate and check declared outlines]
-    F --> N[Native drawing]
-    G --> N
-    G --> W[Optional multi-cursor batches]
-    S --> W
-    S --> I[Instant or progressive import]
-    N --> X[Python · COM · JSX]
-    W --> X
-    I --> X
-    X --> D[Illustrator · AI and PNG]
-    B --> P[Formal plan and preflight]
-    P --> V[Reopen copy and test edits]
-    D --> V
-    E[External AI and evidence] --> V
-    V --> R[Check receipt and applicable source bindings]
-```
-
-Prepare the edit plan before formal rendering. A quick preview can omit that step. For native multi-cursor jobs retain the original input alongside the flattened scene. SVG reveal mode still requires review.
-
-Geometry checks cover supported object structure. Optional reference probes compare selected pixels on aligned images. A passing delivery audit covers declared edits and file identity. Human review remains essential for scientific meaning and visual fidelity. The CLI has no built-in OCR or language model. Original measurements cannot be recovered reliably from a screenshot.
-
-[Input modes](docs/input_modes.md) · [Geometry and parameters](docs/artwork_geometry.md) · [Research drawing library](docs/knowledge/README.md) · [Validation](docs/validation.md)
 
 ## Troubleshooting
 

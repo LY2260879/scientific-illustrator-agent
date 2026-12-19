@@ -2,6 +2,8 @@
 
 [Installation](../README.md#installation) · [安装](../README.zh-CN.md#安装) · [Desktop workflow](delivery_audit.md)
 
+For macOS, see [Mac desktop tests](macos.md#validation). The commands below target Windows.
+
 Run in PowerShell at the Skill root after installing requirements. Only maintainers running the tests need pytest. Use pytest for both function-based and unittest-style tests. The [Windows CI workflow](../.github/workflows/windows-offline.yml) creates an isolated runner for each interpreter.
 
 在 Skill 根目录完成安装后运行。普通绘图无需安装 pytest。维护者用 pytest 统一收集函数式测试与 unittest 测试类。旧里程碑中的命令仅是当时的记录。
@@ -18,6 +20,20 @@ $env:ILLUSTRATOR_INTEGRATION = '0'
 Desktop skips are expected here. Record the actual counts, durations and environment. The test count can change across revisions.
 
 离线运行会跳过桌面用例。请记录当前版本的实际数量、用时与运行环境。
+
+## Projection replay
+
+Windows and macOS use the same projection calculations. A scene with camera-based solids or components is compiled again when you run the full delivery check with `--scene`. Keep the original source JSON, AI, plan, receipt, project revision and Python environment together.
+
+For the bundled water treatment example, point the verifier at the original geometry and the corresponding plan. In PowerShell use the following command from the checkout root. On macOS use the [equivalent shell commands](../macos_compatibility_report.md#reproduction-and-desktop-results).
+
+```powershell
+& $py examples/verify_delivery.py check outputs/water-mac/swarm.ai docs/examples/water.plan.json --scene examples/specs/component_process.json
+```
+
+This revision stabilizes vector lengths and dot products across the tested Python versions. Older builds can round a projected coordinate differently and report a `compiled_sha256` mismatch even when the previews look the same. First check the source, plan and AI. Recheck an archived result with its original checkout and runtime. Keep the old receipt. If a new delivery is needed, render and verify in a fresh directory. See [the tested combinations](../macos_compatibility_report.md#checking-an-existing-delivery-in-a-different-environment).
+
+Windows 与 macOS 共用投影计算。复验立体图时请用最初的场景文件，并保留项目版本和 Python 环境记录。遇到旧图的投影校验值不一致时，先核对源文件、计划和 AI，再用生成时的项目和环境复验。需要重新交付时另用新目录，保留旧回执。
 
 ## Illustrator desktop · 实机
 

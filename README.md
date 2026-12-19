@@ -2,7 +2,7 @@
 
 English · [简体中文](README.zh-CN.md) · [![Release](https://img.shields.io/github/v/release/LY2260879/scientific-illustrator-agent?label=Release&color=256573)](https://github.com/LY2260879/scientific-illustrator-agent/releases/latest) [![Windows offline tests](https://github.com/LY2260879/scientific-illustrator-agent/actions/workflows/windows-offline.yml/badge.svg)](https://github.com/LY2260879/scientific-illustrator-agent/actions/workflows/windows-offline.yml)
 
-**Create editable scientific figures in Adobe Illustrator on Windows.** With semantic vector reconstruction, your agent turns a description or reference into native paths, groups and text you can revise.
+**Create editable scientific figures in Adobe Illustrator on Windows and macOS.** With semantic vector reconstruction, your agent turns a description or reference into native paths, groups and text you can revise.
 
 [Install](#installation) · [Draw your first figure](#first-figure) · [Try the water example](#verify-a-saved-figure) · [Prompt gallery](docs/prompts.md) · [Release notes](CHANGELOG.md)
 
@@ -31,7 +31,7 @@ flowchart TD
     G --> W[Optional multi-cursor batches]
     S --> W
     S --> I[Instant or progressive import]
-    N --> X[Python · COM · JSX]
+    N --> X[Python · COM / AppleScript · JSX]
     W --> X
     I --> X
     X --> D[Illustrator · AI and PNG]
@@ -68,7 +68,7 @@ In the [water treatment example](#verify-a-saved-figure), the coupling sits abov
 
 Before running the demo, follow the [installation steps](#installation) to set `$py` in your current PowerShell session.
 
-Maximize Illustrator, keep the view fixed and use an unused output folder. One COM worker creates real objects in batches. A Tk overlay animates 2–30 cursors. Press Esc to cancel between batches.
+Use an unused output folder. One worker creates native objects in batches, with 2–30 animated cursors. On Windows maximize Illustrator and keep the view fixed. Press Esc to cancel between batches. On Mac, Esc requires presentation focus. On macOS the same command tracks the artboard on the primary screen with Accessibility permission. See [cursor options](docs/macos.md#cursor-presentation) for drag calibration or fixed coordinates.
 
 ```powershell
 & $py examples/swarm_draw.py --scene-json examples/specs/projected_solids.json --output-dir outputs/swarm_01 --cursors 4 --duration 5 --start-delay 1
@@ -78,9 +78,11 @@ Maximize Illustrator, keep the view fixed and use an unused output folder. One C
 
 ## Installation
 
-Use **Windows 10/11**, a licensed local Illustrator with first launch complete, and **Python 3.9+**. Desktop checks used Illustrator 2022 (26.3.1) and Python 3.9.13. The Windows offline test matrix covers Python 3.9 and 3.12. Illustrator 2020 and other desktop versions remain unverified.
+**macOS** · Follow the [Mac setup and tests](docs/macos.md) in a checkout containing the AppleScript bridge. The original v0.5.0 archive predates this bridge. See [compatibility and test scope](macos_compatibility_report.md).
 
-**With Codex** or another agent that can load a Skill and run local Windows commands, try this request.
+**Windows** · Use Windows 10/11, a licensed local Illustrator with first launch complete, and Python 3.9+. The original Windows desktop checks used Illustrator 2022 (26.3.1) and Python 3.9.13. The Windows offline test matrix covers Python 3.9 and 3.12. Other Windows Illustrator versions, including 2020, remain unverified.
+
+**With Codex** or another agent that can load a Skill and run local commands, try this request.
 
 > Install the entire repository from https://github.com/LY2260879/scientific-illustrator-agent in your active Skill directory. Preserve any existing copy. Report the selected SKILL.md path and version, create a .venv there, install requirements.txt and check Illustrator. Use that environment to draw the included PM2.5 example twice with unique output names.
 
@@ -88,7 +90,7 @@ A remote chat alone cannot control your desktop. For a manual installation, put 
 
 **Without an agent**, [download the current source ZIP](https://github.com/LY2260879/scientific-illustrator-agent/archive/refs/heads/main.zip) and extract it. The [v0.5.0 release](https://github.com/LY2260879/scientific-illustrator-agent/releases/tag/v0.5.0) also runs the renderer. Its original ZIP predates the [water plan](docs/examples/water.plan.json). Use the current tree for the complete tutorial.
 
-Open PowerShell in the folder containing `SKILL.md` and `requirements.txt`. Run each line in order and stop on errors. Create the environment once. In a new terminal, set `$py` again from this folder.
+On Windows, open PowerShell in the folder containing `SKILL.md` and `requirements.txt`. Run each line in order and stop on errors. Create the environment once. In a new terminal, set `$py` again from this folder.
 
 ```powershell
 python -m venv .venv
@@ -101,6 +103,8 @@ $py = (Resolve-Path '.\.venv\Scripts\python.exe').Path
 Look for the Illustrator and JSX versions and `Illustrator connected successfully`. COM can start Illustrator. No document is created by this check.
 
 ## First figure
+
+For macOS use the [Terminal examples](docs/macos.md). The commands below use PowerShell.
 
 ```powershell
 & $py examples/render_spec.py examples/specs/pm25_workflow.json --validate-only
@@ -141,7 +145,7 @@ $ai = 'outputs/water/artwork.ai'
 
 Next priorities include evaluation on unfamiliar figures, complex contours and visual difference checks. General in-place editing of arbitrary AI documents, full automatic visual review, MCP and general PDF/SVG export remain outside this workflow. [Architecture and roadmap](docs/design_architecture.md) · [Capability audit](docs/capability_audit.md)
 
-Please include Windows, Python and Illustrator versions and a minimal reproducible example in issues. Remove confidential research content and credentials from shared files.
+Please include OS, Python and Illustrator versions and a minimal reproducible example in issues. Remove confidential research content and credentials from shared files.
 
 ## License
 

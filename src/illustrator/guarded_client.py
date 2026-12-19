@@ -1,4 +1,4 @@
-"""A bounded client for render jobs. The child owns COM, never the desktop app."""
+"""A bounded client for render jobs. The child owns the bridge, never the desktop app."""
 from __future__ import annotations
 import multiprocessing as mp
 import logging
@@ -54,6 +54,15 @@ def _desktop_identity():
 
 
 def _check_window():
+    if sys.platform == 'darwin':
+        import os
+        try:
+            signed_in = os.stat('/dev/console').st_uid == os.getuid()
+        except OSError as exc:
+            raise IllustratorError('Cannot inspect Mac desktop session.', code='DESKTOP_SESSION_UNAVAILABLE') from exc
+        if not signed_in:
+            raise IllustratorError('Run from the signed-in Mac desktop.', code='DESKTOP_SESSION_UNAVAILABLE')
+        return {'session': 'console', 'window_check': 'apple-events'}
     if sys.platform != 'win32':
         raise IllustratorError('Illustrator desktop validation requires interactive Windows.',code='DESKTOP_SESSION_UNAVAILABLE')
     import pywintypes
@@ -93,10 +102,10 @@ def _failure(exc):
     return result
 
 
-def _serve(channel):
+def _serve(channel, timeout=60):
     try:
         desktop = _check_window()
-        with IllustratorClient() as client:
+        with IllustratorClient(timeout=timeout) as client:
             channel.send((True, {'version':client.get_version(),'desktop':desktop}))
             while True:
                 method, args, kwargs = channel.recv()
@@ -109,6 +118,9 @@ def _serve(channel):
                         result = None  # The document reference stays in this apartment.
                     channel.send((True, result))
                 except Exception as exc:
+                    if getattr(exc, 'code', None) in ('ILLUSTRATOR_COMMAND_TIMEOUT', 'MAC_INVALID_RESPONSE'):
+                        channel.send((None, _failure(exc)))
+                        return
                     channel.send((False, _failure(exc)))
     except (EOFError, BrokenPipeError):
         pass
@@ -137,7 +149,8 @@ class GuardedIllustratorClient:
     def __enter__(self):
         ctx = mp.get_context('spawn')
         self.channel, child = ctx.Pipe()
-        self.process = ctx.Process(target=self.worker, args=(child,), daemon=True)
+        args = (child, self.timeout) if self.worker is _serve else (child,)
+        self.process = ctx.Process(target=self.worker, args=args, daemon=True)
         self.process.start()
         child.close()
         try:

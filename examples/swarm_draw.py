@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'src'))
 from illustrator.com_client import jsx_literal, save_ai
 from illustrator.guarded_client import GuardedIllustratorClient as IllustratorClient
-from progressive_svg import export_png, prepare_svg, verify_svg_geometry
+from progressive_svg import export_png, position_svg_copy, prepare_svg, verify_svg_geometry
 from svg_label_blocks import combine_prepared_labels
 from artwork_execution import prepare_artwork
 from artwork_recovery import save_artwork
@@ -129,13 +129,37 @@ def copy_wave(client, key, jobs):
             var x=source.left-sb[0], y=source.top-sb[1];
             var added=source.duplicate(l,ElementPlacement.PLACEATBEGINNING);
             added.move(slot,ElementPlacement.PLACEATBEGINNING);
-            added.position=[db[0]+x,db[1]+y];
+            POSITION_COPY
         }
         d.activate(); app.redraw();
         if(d.rasterItems.length || d.placedItems.length) throw new Error('Raster output');
         return d.pathItems.length+'|'+d.textFrames.length;
-    })(DATA);'''.replace('DATA', jsx_literal(payload)))
+    })(DATA);'''.replace('POSITION_COPY', position_svg_copy('source')).replace('DATA', jsx_literal(payload)))
     return tuple(map(int, result.split('|')))
+
+
+def _clear_mac_rectangle_handles(client, key, scene, indices):
+    """Illustrator on Mac can leave newly created rounded rectangles selected."""
+    targets = []
+    for i in indices:
+        item = scene['items'][i]
+        if item['kind'] == 'rect' and item.get('radius'):
+            targets.append([i, 'SCI_PATH_' + item['id']])
+    if not targets:
+        return
+    # Limit the presentation change to new paths in the owned document.
+    # Deselecting the whole document would also clear unrelated selections.
+    client.execute_jsx("""(function(slots, targets){
+        var changed=false;
+        for(var i=0;i<targets.length;i++){
+            var pair=targets[i], paths=slots[pair[0]].pathItems;
+            if(paths.length===1 && paths[0].name===pair[1] && paths[0].selected){
+                paths[0].selected=false;
+                changed=true;
+            }
+        }
+        if(changed) app.redraw();
+    })($.global[""" + jsx_literal(key) + "].slots," + jsx_literal(targets) + ");")
 
 
 def illustrator_window():
@@ -239,9 +263,18 @@ def render(args, prepared, units, events, ready, cancel, result, artwork=None):
                         create_slots(client, units)
                     waves = plan_waves(bounds, args.agents)
                 unit = 'objects' if args.scene_json else 'groups'
-                hwnd = illustrator_window()
+                mac = sys.platform == 'darwin'
+                hwnd = None if mac else illustrator_window()
+                track = mac and args.artboard_rect is None and not args.manual_align
+                if mac:
+                    report['execution'] = report['execution'].replace('COM worker', 'AppleScript worker')
                 rectangle = args.artboard_rect
-                if rectangle is None and not args.manual_align:
+                if track:
+                    from macos_alignment import MacCanvas
+                    canvas = MacCanvas(document if reveal else client)
+                    rectangle = canvas.locate()
+                    report['alignment_history'] = [rectangle]
+                if not mac and rectangle is None and not args.manual_align:
                     from swarm_alignment import align_artboard
                     rectangle = align_artboard(document if reveal else client, hwnd)
                     print(f'Auto-aligned artboard: {rectangle}', flush=True)
@@ -250,6 +283,9 @@ def render(args, prepared, units, events, ready, cancel, result, artwork=None):
                             'rectangle': rectangle})
                 if not ready.wait(args.calibration_timeout) or cancel.is_set():
                     raise InterruptedError('Calibration cancelled or timed out')
+                if mac and not args.scene_json:
+                    from macos_svg_traces import add_svg_traces
+                    report['svg_contours'] = add_svg_traces(client, key, waves, units)
                 if cancel.wait(args.start_delay):
                     raise InterruptedError('Cancelled before drawing')
                 paths = texts = completed = 0
@@ -258,8 +294,20 @@ def render(args, prepared, units, events, ready, cancel, result, artwork=None):
                 started = time.perf_counter()
                 for number, jobs in enumerate(waves, 1):
                     seconds = args.duration / len(waves)
-                    events.put({'type': 'wave', 'jobs': jobs, 'seconds': seconds,
+                    if track:
+                        canvas.refresh(events, report['alignment_history'])
+                    presentation = jobs
+                    if mac and args.scene_json:
+                        from macos_overlay import _label_sweep
+                        presentation = [_label_sweep(job, scene['items'][job['indices'][-1]],
+                                                     scene['width'], scene['height']) for job in jobs]
+                    events.put({'type': 'wave', 'jobs': presentation, 'seconds': seconds,
                                 'wave': number, 'waves': len(waves)})
+                    if track:
+                        deadline = time.perf_counter() + seconds
+                        while deadline - time.perf_counter() > .65 and not cancel.wait(.4):
+                            canvas.refresh(events, report['alignment_history'])
+                        seconds = max(0, deadline - time.perf_counter())
                     if cancel.wait(seconds):
                         raise InterruptedError('Drawing cancelled before next wave')
                     batch_started=time.perf_counter()
@@ -270,6 +318,8 @@ def render(args, prepared, units, events, ready, cancel, result, artwork=None):
                         texts += sum(scene['items'][index]['kind'] == 'text' for index in indices)
                         paths = completed - texts
                         warning = draw_primitive_wave(client, scene, key, indices, completed, texts)
+                        if mac:
+                            _clear_mac_rectangle_handles(client, key, scene, indices)
                         if warning:
                             warnings.append(warning)
                     else:
@@ -403,7 +453,7 @@ def main():
     parser.add_argument('--reveal-svg',action='store_true',help='Preload editable SVG for faster animated reveals')
     parser.add_argument('--cursors', '--agents', dest='agents', type=int, default=12,
                         help='Number of presentation cursors; --agents is an alias')
-    parser.add_argument('--duration', type=float, default=30, help='Animation seconds plus COM work')
+    parser.add_argument('--duration', type=float, default=30, help='Animation seconds plus Illustrator work')
     parser.add_argument('--start-delay', type=float, default=3)
     parser.add_argument('--artboard-rect', type=int, nargs=4, metavar=('X', 'Y', 'WIDTH', 'HEIGHT'))
     parser.add_argument('--manual-align', action='store_true', help='Drag across the artboard instead of automatic alignment')
@@ -411,6 +461,8 @@ def main():
     parser.add_argument('--validate-only', action='store_true')
     parser.add_argument('--delivery-plan',type=Path,help='Audit the final editable AI after all drawing waves')
     args = parser.parse_args()
+    if sys.platform == 'darwin' and args.manual_align and args.artboard_rect:
+        parser.error('Choose either --manual-align or --artboard-rect')
     if args.reveal_svg and args.scene_json:
         parser.error('--reveal-svg is for SVG input')
     if not 2 <= args.agents <= 30 or not math.isfinite(args.duration) or not 1 <= args.duration <= 3600:
@@ -452,14 +504,27 @@ def main():
             print(json.dumps(artwork.applicability,ensure_ascii=True))
             return 2
         return 0
-    try:
-        ctypes.windll.shcore.SetProcessDpiAwareness(2)
-    except OSError:
-        pass  # An embedding process may already have selected DPI awareness.
-    from swarm_overlay import SwarmOverlay
     logging.basicConfig(level=logging.INFO, handlers=[logging.FileHandler(args.output_dir / 'process.log', encoding='utf-8')])
     events, ready, cancel = queue.Queue(), threading.Event(), threading.Event()
     result = {}
+    if sys.platform == 'darwin':
+        if args.artboard_rect is None and not args.manual_align:
+            try:
+                from macos_alignment import check_access
+                check_access()
+            except (ImportError, PermissionError) as exc:
+                parser.error(f'Automatic alignment needs pyobjc-framework-ApplicationServices and Accessibility ({exc}). '
+                             'Use --manual-align or --artboard-rect instead.')
+        try:
+            from macos_overlay import MacSwarmOverlay as SwarmOverlay
+        except ImportError as exc:
+            parser.error(f'Mac cursors need pyobjc-framework-ApplicationServices in this Python environment ({exc})')
+    else:
+        try:
+            ctypes.windll.shcore.SetProcessDpiAwareness(2)
+        except OSError:
+            pass  # An embedding process may already have selected DPI awareness.
+        from swarm_overlay import SwarmOverlay
     overlay = SwarmOverlay(events, ready, cancel, args.artboard_rect, args.agents, args.calibration_timeout)
     worker = threading.Thread(target=render, args=(args, prepared, units, events, ready, cancel, result, artwork))
     worker.start()

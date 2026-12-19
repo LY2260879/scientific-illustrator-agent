@@ -2,7 +2,7 @@
 
 [English](README.md) · 简体中文 · [![Release](https://img.shields.io/github/v/release/LY2260879/scientific-illustrator-agent?label=Release&color=256573)](https://github.com/LY2260879/scientific-illustrator-agent/releases/latest) [![Windows offline tests](https://github.com/LY2260879/scientific-illustrator-agent/actions/workflows/windows-offline.yml/badge.svg)](https://github.com/LY2260879/scientific-illustrator-agent/actions/workflows/windows-offline.yml)
 
-**在 Windows 版 Adobe Illustrator 中绘制可继续修改的科研图。** 从文字描述或参考图出发，智能助手按科学含义拆分对象，通过语义化矢量重建生成原生路径、编组和可编辑文字。
+**在 Windows 和 macOS 版 Adobe Illustrator 中绘制可继续修改的科研图。** 从文字描述或参考图出发，智能助手按科学含义拆分对象，通过语义化矢量重建生成原生路径、编组和可编辑文字。
 
 [安装](#安装) · [第一张图](#第一张图) · [复现仪器图](#验收保存后的图稿) · [提示词库](docs/prompts.md) · [版本记录](CHANGELOG.md)
 
@@ -31,7 +31,7 @@ flowchart TD
     G --> W[可选多光标分批执行]
     S --> W
     S --> I[即时或逐元素导入]
-    N --> X[Python · COM · JSX]
+    N --> X[Python · COM / AppleScript · JSX]
     W --> X
     I --> X
     X --> D[Illustrator · AI 与 PNG]
@@ -68,7 +68,7 @@ flowchart TD
 
 运行前，请按[安装说明](#安装)在当前 PowerShell 窗口中设置 `$py`。
 
-最大化 Illustrator，保持画布视图不变，使用新的输出目录。一个 COM 工作线程分批创建原生对象，Tk 叠加层展示 2–30 个彩色光标。按 Esc 可在批次之间停止。
+请使用新的输出目录。单个工作进程分批创建原生对象，演示层展示 2–30 个彩色光标。按 Esc 可在批次之间停止，Mac 上需要演示窗口获得键盘焦点。Windows 上请最大化 Illustrator 并保持视图不变。Mac 使用同一条命令，获得辅助功能权限后默认跟随主屏画板，也可用[手动框选或指定位置](docs/macos.md#cursor-presentation)。
 
 ```powershell
 & $py examples/swarm_draw.py --scene-json examples/specs/projected_solids.json --output-dir outputs/swarm_01 --cursors 4 --duration 5 --start-delay 1
@@ -78,9 +78,11 @@ flowchart TD
 
 ## 安装
 
-准备 **Windows 10/11、已激活并完成首次启动的 Illustrator 和 Python 3.9 或更新版本**。桌面实测环境为 Illustrator 2022（26.3.1）和 Python 3.9.13。Windows 离线测试矩阵覆盖 Python 3.9、3.12。Illustrator 2020 及其他桌面版本尚未验证。
+**macOS** 请用包含 AppleScript 接口的源码，按 [Mac 安装与运行说明](docs/macos.md) 在终端执行。原 v0.5.0 发布包还没有该接口。详见[兼容性报告](macos_compatibility_report.md)。
 
-**使用 Codex 或其他智能助手**时，宿主需要能加载 Skill、在本机执行命令并访问 Windows 交互桌面。可以直接复制下面的请求。
+**Windows** 准备 Windows 10/11、已激活并完成首次启动的 Illustrator 和 Python 3.9 或更新版本。原 Windows 桌面实测环境为 Illustrator 2022（26.3.1）和 Python 3.9.13。Windows 离线测试矩阵覆盖 Python 3.9、3.12。Windows 上的 Illustrator 2020 及其他版本尚未验证。
+
+**使用 Codex 或其他智能助手**时，宿主需要能加载 Skill、在本机执行命令并访问当前交互桌面。可以直接复制下面的请求。
 
 > 请从 https://github.com/LY2260879/scientific-illustrator-agent 安装完整仓库到当前助手能加载的 Skill 目录。保留已有副本，告诉我实际选用的 SKILL.md 路径和版本。在该目录创建 .venv，安装 requirements.txt 并检查 Illustrator 连接。用同一环境运行两次自带的 PM2.5 示例，每次生成新文件。
 
@@ -88,7 +90,7 @@ flowchart TD
 
 **没有智能助手也能运行示例。** [下载当前源码 ZIP](https://github.com/LY2260879/scientific-illustrator-agent/archive/refs/heads/main.zip) 并解压。[v0.5.0 发布包](https://github.com/LY2260879/scientific-illustrator-agent/releases/tag/v0.5.0) 可以运行绘图程序，但最初的压缩包尚未包含[水处理验收计划](docs/examples/water.plan.json)。完整复现本页请用当前源码。
 
-进入同时包含 `SKILL.md` 和 `requirements.txt` 的目录，在文件夹空白处右键打开 PowerShell。逐行运行，出现错误先停下。虚拟环境只需创建一次。以后重新打开终端，在同一目录重新执行 `$py` 赋值行即可继续。
+以下为 Windows 命令。进入同时包含 `SKILL.md` 和 `requirements.txt` 的目录，在文件夹空白处右键打开 PowerShell。逐行运行，出现错误先停下。虚拟环境只需创建一次。以后重新打开终端，在同一目录重新执行 `$py` 赋值行即可继续。
 
 ```powershell
 python -m venv .venv
@@ -141,7 +143,7 @@ $ai = 'outputs/water/artwork.ai'
 
 优先评估陌生参考图、复杂轮廓和视觉差异检查。任意 AI 原地修改、自动全图质检、MCP、通用 PDF/SVG 导出尚未覆盖。[架构与路线](docs/design_architecture.md) · [能力记录](docs/capability_audit.md)
 
-反馈问题时请附 Windows、Python、Illustrator 版本和最小复现示例。分享文件前清除保密科研内容和凭据。
+反馈问题时请附操作系统、Python、Illustrator 版本和最小复现示例。分享文件前清除保密科研内容和凭据。
 
 ## 授权说明
 

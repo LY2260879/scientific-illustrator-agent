@@ -12,8 +12,7 @@ def map_artboard(artboard, view, viewport):
             round((artboard[1] - artboard[3]) * scale_y)]
 
 
-def align_artboard(client, hwnd):
-    import win32gui
+def view_geometry(client):
     raw = client.execute_jsx('''(function(){
         var d=app.activeDocument,v=d.views[0];
         return d.artboards[0].artboardRect.join(',')+'|'+v.bounds.join(',')+'|'+v.zoom;
@@ -28,6 +27,12 @@ def align_artboard(client, hwnd):
     expected_height = (view[1] - view[3]) * zoom
     if min(expected_width, expected_height) <= 0:
         raise ValueError('Illustrator view has no visible area')
+    return artboard, view, expected_width, expected_height
+
+
+def align_artboard(client, hwnd):
+    import win32gui
+    artboard, view, expected_width, expected_height = view_geometry(client)
     candidates = []
 
     def visit(child, unused):

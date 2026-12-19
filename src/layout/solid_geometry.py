@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from decimal import Context, Decimal, ROUND_HALF_EVEN, localcontext
 import math
 import re
 
@@ -22,7 +23,8 @@ def _sub(a, b):
 
 
 def _dot(a, b):
-    return sum(x*y for x, y in zip(a, b))
+    # Built-in float summation changed in Python 3.12.
+    return math.fsum(x*y for x, y in zip(a, b))
 
 
 def _cross(a, b):
@@ -32,10 +34,15 @@ def _cross(a, b):
 
 
 def _unit(a):
-    length = math.hypot(*a)
-    if length <= EPS:
+    # A one-ulp difference in hypot (Python 3.10) changes the recorded scene.
+    # Scale by an exact power of two to keep large finite axes representable.
+    exponent = max(0, math.frexp(max(map(abs, a)))[1])
+    scaled = tuple(math.ldexp(x, -exponent) for x in a)
+    with localcontext(Context(prec=50, rounding=ROUND_HALF_EVEN)):
+        length = float(sum(x*x for x in map(Decimal.from_float, scaled)).sqrt())
+    if length <= math.ldexp(EPS, -exponent):
         raise ValueError('Projection and solid axes must be nonzero and nonparallel')
-    return tuple(x/length for x in a)
+    return tuple(x/length for x in scaled)
 
 
 def _positive(value, name):

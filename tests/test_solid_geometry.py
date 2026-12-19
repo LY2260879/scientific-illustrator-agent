@@ -9,7 +9,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT/'src'), str(ROOT/'examples')]
 from layout.occlusion import compile_spatial
-from layout.solid_geometry import Camera, _arrow_profile, _extrusion, _face_order, _visible_faces
+from layout.solid_geometry import Camera, _arrow_profile, _dot, _extrusion, _face_order, _unit, _visible_faces
 from swarm_primitives import plan_primitive_waves, validate_scene
 
 
@@ -18,6 +18,26 @@ def fixture():
 
 
 class SolidGeometryTests(unittest.TestCase):
+    def test_camera_axes_replay_exactly_across_python_versions(self):
+        from decimal import localcontext
+        with localcontext() as context:
+            context.prec = 4
+            camera = Camera.from_spec(dict(eye=[3, -11, 7], target=[0, 0, 0], center=[0, 0], scale=1))
+            self.assertEqual(context.prec, 4)
+        self.assertEqual(camera.project(camera.to_view([4, -11, 7])),
+                         [0.9647638212377322, 0.13766422782201151])
+        self.assertEqual(camera.project(camera.to_view([5, 2, 7])),
+                         [5.350053917772879, -6.286666403871858])
+        self.assertEqual(_dot((1e16, 1.0, -1e16), (1.0, 1.0, 1.0)), 1.0)
+
+    def test_normalization_handles_scale_and_degenerate_axes(self):
+        self.assertEqual(_unit((3, 4, 0)), (0.6, 0.8, 0.0))
+        maximum = sys.float_info.max
+        self.assertAlmostEqual(_unit((maximum, maximum, 0))[0], 2**-0.5)
+        for vector in [(0, 0, 0), (1e-7, 0, 0), (1e-280, 0, 0)]:
+            with self.assertRaisesRegex(ValueError, 'nonzero'):
+                _unit(vector)
+
     def test_camera_foreshortens_in_perspective_and_preserves_scale_in_ortho(self):
         spec = dict(eye=[0, 0, 0], target=[0, 0, 1], center=[100, 50], scale=20)
         ortho = Camera.from_spec(dict(spec, up=[0, 1, 0]))

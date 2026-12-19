@@ -4,7 +4,6 @@ from __future__ import annotations
 import queue
 import math
 import time
-import tkinter as tk
 
 COLORS = ['#38bdf8', '#a78bfa', '#fb7185', '#34d399', '#fbbf24', '#f472b6',
           '#22d3ee', '#818cf8', '#fb923c', '#a3e635', '#e879f9', '#2dd4bf']
@@ -43,15 +42,34 @@ def perimeter(bounds, progress):
 
 
 class SwarmOverlay:
-    """Tk runs on the main thread while one worker owns the Illustrator COM client."""
+    """Shared animation and event handling. Windows uses a Tk canvas."""
+
+    outline_traces = True
 
     def __init__(self, events, ready, cancel, rectangle, agents, timeout=180):
-        import win32api
-        import win32gui
-        self.win32api, self.win32gui = win32api, win32gui
         self.events, self.ready, self.cancel = events, ready, cancel
         self.rectangle, self.agents = rectangle, agents
         self.timeout = timeout
+        self.owner = None
+        self.status = 'Connecting to Illustrator'
+        self.jobs = []
+        self.origins = {}
+        self.positions = {}
+        self.wave_start = time.perf_counter()
+        self.wave_seconds = 1
+        self.completed = self.total = 0
+        self.unit = 'groups'
+        self.drag_start = None
+        self.calibrating = False
+        self.deadline = None
+        self.finished = False
+        self.setup_window()
+
+    def setup_window(self):
+        import tkinter as tk
+        import win32api
+        import win32gui
+        self.win32api, self.win32gui = win32api, win32gui
         self.root = tk.Tk()
         self.root.withdraw()
         self.root.title('Illustrator Swarm Demo')
@@ -68,27 +86,21 @@ class SwarmOverlay:
         self.root.update_idletasks()
         self.hwnd = win32gui.GetParent(self.root.winfo_id())
         win32gui.SetWindowPos(self.hwnd, -1, x, y, width, height, 0x0010)
-        self.owner = None
-        self.status = 'Connecting to Illustrator'
-        self.jobs = []
-        self.origins = {}
-        self.positions = {}
-        self.wave_start = time.perf_counter()
-        self.wave_seconds = 1
-        self.completed = self.total = 0
-        self.unit = 'groups'
-        self.drag_start = None
-        self.calibrating = False
-        self.deadline = None
-        self.finished = False
         self.root.protocol('WM_DELETE_WINDOW', self.close)
         self.root.bind('<Escape>', lambda event: self.close())
         self.canvas.bind('<ButtonPress-1>', self.start_drag)
         self.canvas.bind('<B1-Motion>', self.drag)
         self.canvas.bind('<ButtonRelease-1>', self.end_drag)
         self.click_through(True)
-        # Discard a key tap from before this process started.
         self.win32api.GetAsyncKeyState(0x1B)
+
+    def show_owner(self):
+        self.root.deiconify()
+        self.root.attributes('-topmost', True)
+        try:
+            self.win32gui.SetForegroundWindow(self.owner)
+        except self.win32gui.error:
+            pass  # Windows may keep terminal focus.
 
     def click_through(self, enabled):
         style = self.win32gui.GetWindowLong(self.hwnd, -20)
@@ -130,12 +142,19 @@ class SwarmOverlay:
         self.rectangle = (left, top, width, height)
         self.calibrating = False
         self.deadline = None
-        self.canvas.delete('calibration')
-        self.root.attributes('-alpha', 1)
-        self.canvas.configure(bg=KEY)
-        self.click_through(True)
+        self.set_calibration(False)
         self.status = 'Ready'
         self.ready.set()
+
+    def set_calibration(self, active):
+        if active:
+            self.canvas.configure(bg='#111827')
+            self.root.attributes('-alpha', .28)
+        else:
+            self.canvas.delete('calibration')
+            self.root.attributes('-alpha', 1)
+            self.canvas.configure(bg=KEY)
+        self.click_through(not active)
 
     def receive(self):
         while True:
@@ -149,22 +168,18 @@ class SwarmOverlay:
                 self.unit = event.get('unit', 'groups')
                 if event.get('rectangle') is not None:
                     self.rectangle = event['rectangle']
-                self.root.deiconify()
-                self.root.attributes('-topmost', True)
-                try:
-                    self.win32gui.SetForegroundWindow(self.owner)
-                except self.win32gui.error:
-                    pass  # The user can activate Illustrator if Windows keeps terminal focus.
+                self.show_owner()
                 if self.rectangle is None:
                     self.calibrating = True
                     self.deadline = time.perf_counter() + self.timeout
-                    self.canvas.configure(bg='#111827')
-                    self.root.attributes('-alpha', .28)
-                    self.click_through(False)
+                    self.set_calibration(True)
                     self.status = 'Drag from artboard top-left to bottom-right. Esc cancels.'
                 else:
                     self.status = 'Starting'
                     self.ready.set()
+            elif kind == 'alignment':
+                self.rectangle = event['rectangle']
+                self.measured_window = event.get('frame')
             elif kind == 'wave':
                 self.jobs = event['jobs']
                 self.origins = dict(self.positions)
@@ -205,7 +220,7 @@ class SwarmOverlay:
         self.positions[worker] = position
         x, y = self.point(*position)
         compact = job.get('compact', False)
-        if not compact:
+        if not compact and (not trace or self.outline_traces):
             left, top = self.point(bounds[0], bounds[1])
             right, bottom = self.point(bounds[2], bounds[3])
             self.canvas.create_rectangle(left, top, right, bottom, outline=color,
@@ -213,6 +228,9 @@ class SwarmOverlay:
             for corner_x, corner_y in [(left, top), (right, top), (left, bottom), (right, bottom)]:
                 self.canvas.create_rectangle(corner_x - 2, corner_y - 2, corner_x + 2,
                                              corner_y + 2, fill=color, outline='', tags='animation')
+        self.draw_marker(worker, color, x, y, compact)
+
+    def draw_marker(self, worker, color, x, y, compact):
         # A readable pointer with an outline, followed by its colored name tag.
         self.canvas.create_polygon(x, y, x + 4, y + 23, x + 10, y + 16,
                                    x + 17, y + 25, x + 21, y + 22,

@@ -1,5 +1,7 @@
 # Artwork 三维几何与原生文字
 
+After installation, run PowerShell at the Skill root. Set `$py = (Resolve-Path '.\.venv\Scripts\python.exe').Path` in each terminal.
+
 ## 入口与坐标
 
 用 `examples/render_artwork.py` 渲染 [最小场景](../examples/specs/projected_solids.json)。原有 `items` 仍使用以点为单位、原点在画板左上角的二维坐标。可选的 `solids` 使用统一的右手模型空间。保存源 JSON 以便调整三维尺寸、姿态、机位和灯光，AI 文件内各可见面可继续用 Illustrator 路径工具编辑。
@@ -66,7 +68,7 @@ The provided [water-treatment](../examples/specs/component_water.json), [materia
 
 ## Capability preflight
 
-Write source observations before deciding how to draw. Run `python examples/verify_delivery.py recommend facts.json`; use the same list as `capability_facts` in Artwork for formal delivery. The tool tests the facts you provide against existing component restrictions. Infer physical geometry only where source evidence supports it.
+Write source observations before deciding how to draw. Run `& $py examples/verify_delivery.py recommend facts.json`; use the same list as `capability_facts` in Artwork for formal delivery. The tool tests the facts you provide against existing component restrictions. Infer physical geometry only where source evidence supports it.
 
 ```json
 [

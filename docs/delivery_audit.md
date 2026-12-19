@@ -1,13 +1,17 @@
 # AI 交付验收
 
+在根目录 PowerShell 运行，先按[安装说明](../README.zh-CN.md#安装)创建虚拟环境。每次新开终端设置 `$py = (Resolve-Path '.\.venv\Scripts\python.exe').Path`。
+
 本工作流适用于复杂复刻和其他正式 AI 文件交付。绘制接口继续用于预览和本地迭代。项目中的绘图入口通过共同验收器交付，Illustrator、操作系统和外部脚本仍可单独保存文件。 [Skill 工作流](../SKILL.md)
+
+[完整可运行的水处理示例](../README.zh-CN.md#验收保存后的图稿) · [正反检查](validation.md)
 
 ## 选择能力与填写计划
 
 ```powershell
-python examples/verify_delivery.py catalog
-python examples/verify_delivery.py catalog --geometry arrow
-python examples/verify_delivery.py plan plan.json
+& $py examples/verify_delivery.py catalog
+& $py examples/verify_delivery.py catalog --geometry arrow
+& $py examples/verify_delivery.py plan docs/examples/water.plan.json --scene examples/specs/component_process.json
 ```
 
 `catalog` 按类型列出既有实现、入口、适用条件及依赖。先决定用户要移动、换色或改字的单位，再选渲染器。用 JSON 建立轻量计划。`native_names` 选择唯一命名的 Illustrator 叶对象或组，组展开为所有后代叶对象。复合路径按一个原生对象归属，保留其子路径。实机读回记录组、路径、孔洞、锚点及控制柄。多个独立部件可共用 `entity_id`，每个 `entity_id/part_id` 与每个原生叶对象只有一个所有者。既有命名示例包括 `SCI_PATH_<id>`、`SCI_TEXT_<id>`、`SCI_NODE_<id>`、`SCI_EDGE_<id>` 和 SVG 包装 `SCIUNIT00000`。 [计划模型和能力表](../src/models/delivery_plan.py)
@@ -51,14 +55,16 @@ python examples/verify_delivery.py plan plan.json
 
 ## 生成、检查和复核
 
-普通 Artwork 与原生多鼠标入口都可用 `python examples/verify_delivery.py check artwork.ai delivery-plan.json --scene original.json` 核对展开前的原始场景。验收器按原始场景重新计算源和编译哈希、组件清单、端口、文字、适用性及能力映射，与既有运行记录逐项核对。此操作仅读取证据。涉及端口或组件时，常规回执检查也会比对重开后的管端坐标、端口引用和组件叶对象的实际归属。多鼠标生成的展平场景用于演示重放，请另存原始输入。
+普通 Artwork 与原生多鼠标入口都可用 `& $py examples/verify_delivery.py check artwork.ai delivery-plan.json --scene original.json` 核对展开前的原始场景。验收器按原始场景重新计算源和编译哈希、组件清单、端口、文字、适用性及能力映射，与既有运行记录逐项核对。此操作仅读取证据。涉及端口或组件时，常规回执检查也会比对重开后的管端坐标、端口引用和组件叶对象的实际归属。多鼠标生成的展平场景用于演示重放，请另存原始输入。
+
+以下是不同任务的命令模板。请提供对应入口的场景和计划，分别使用新目录，不要按顺序执行整段。
 
 ```powershell
-python examples/render_artwork.py scene.json --output output/artwork.ai --delivery-plan plan.json
-python examples/render_spec.py figure.json --output output/flow.ai --delivery-plan plan.json
-python examples/progressive_svg.py --source-svg drawing.svg --output-dir output/import --mode instant --delivery-plan plan.json
-python examples/verify_delivery.py verify output/custom.ai plan.json
-python examples/verify_delivery.py check output/custom.ai plan.json
+& $py examples/render_artwork.py scene.json --output output/artwork.ai --delivery-plan plan.json
+& $py examples/render_spec.py figure.json --output output-flow/flow.ai --delivery-plan plan.json
+& $py examples/progressive_svg.py --source-svg drawing.svg --output-dir output/import --mode instant --delivery-plan plan.json
+& $py examples/verify_delivery.py verify output-custom/custom.ai plan.json
+& $py examples/verify_delivery.py check output-custom/custom.ai plan.json
 ```
 
 每份交付物建议单独目录，默认伴生 `delivery-audit.json`。单独验收可用 `--report` 选择另一路径，`--evidence-dir` 保留残影探针的局部导出。验收程序重开保存好的 AI 的临时副本，检查对象身份、可编辑性、计划覆盖、原生结构与保护项，执行位移、改色、改字和隐藏相关探针，然后丢弃副本。实际执行绑定来自本次内置渲染调用，独立验收只观察最终原生结果。发现违规、计划缺失或实机不可用时返回 `FAILED`（退出码 1）。待复核返回 `REVIEW_REQUIRED`（退出码 2），完成验收返回 `PASSED`（退出码 0）。

@@ -1,316 +1,149 @@
 # Scientific Illustrator Agent
 
-**Editable scientific figures in Adobe Illustrator, driven by structured specifications.**
+English · [简体中文](README.zh-CN.md) · [![Release](https://img.shields.io/github/v/release/LY2260879/scientific-illustrator-agent?label=Release&color=256573)](https://github.com/LY2260879/scientific-illustrator-agent/releases/latest) [![Windows offline tests](https://github.com/LY2260879/scientific-illustrator-agent/actions/workflows/windows-offline.yml/badge.svg)](https://github.com/LY2260879/scientific-illustrator-agent/actions/workflows/windows-offline.yml)
 
-Scientific Illustrator Agent connects AI agents to desktop Adobe Illustrator through Python, Windows COM and ExtendScript. An agent interprets a drawing request or reference image, authors an Artwork scene or a validated FigureSpec, and renders native vector objects with editable text.
+**Create editable scientific figures in Adobe Illustrator on Windows.** With semantic vector reconstruction, your agent turns a description or reference into native paths, groups and text you can revise.
 
-**Version 0.5.0 · Semantic Vector Reconstruction.** Build editable scientific figures from geometry, reuse projected components and check the saved Illustrator document against an edit plan. [Release downloads](https://github.com/LY2260879/scientific-illustrator-agent/releases) · [Changelog](CHANGELOG.md) · [Capability audit](docs/capability_audit.md) · [Research drawing library](docs/knowledge/README.md) · [Design architecture and roadmap](docs/design_architecture.md)
+[Install](#installation) · [Draw your first figure](#first-figure) · [Try the water example](#verify-a-saved-figure) · [Prompt gallery](docs/prompts.md) · [Release notes](CHANGELOG.md)
 
-## Design Philosophy | 设计理念
+![A packed-bed water treatment diagram with two connected vessels and an inset of idealized granules](docs/examples/water.png)
+
+| Coupling visible | Coupling hidden |
+| :---: | :---: |
+| ![Orange coupling covering the middle of a curved transfer line](docs/examples/pipe-covered.png) | ![Continuous pipe exposed when the two coupling shapes are hidden](docs/examples/pipe-revealed.png) |
+
+**One pipe, one curve.** These details were exported from a reopened Illustrator copy. Hiding the orange coupling reveals a single Bézier path connecting both vessels. Restoring it reproduced the original detail pixel for pixel. The packing is illustrative.
+
+## Design Philosophy · 设计理念
 
 > **To make complex scientific ideas clearly understood and expressed with beauty and creativity.**
 >
 > **让复杂的科学思想既能被准确理解，又能以富有美感和创造力的方式呈现。**
 
-## Capabilities
+## Minimum Sufficient Object Representation
 
-| Capability | Current support |
-| --- | --- |
-| Natural-language workflow design | Agent creates FigureSpec; horizontal and vertical layout |
-| Simple reference reconstruction | Agent interprets image; normalized positions in FigureSpec |
-| Editable graphics | Rectangles, rounded rectangles, ellipses, text, lines and arrows |
-| Projected 3D Artwork | Straight and circular-bend extruded arrows, cuboids, a shared camera and light, editable visible faces, explicit back/front ordering |
-| Text integrity | One native editable text frame per label, with multiline content read back from Illustrator |
-| Parametric components | Projected cylindrical vessels, equal-radius sphere clusters, lattice arrays, per-instance styles and port-bound connections |
-| Delivery audit | Reopen a disposable copy, map native objects to the plan and test editing, occlusion and source identity |
-| Object identification | Named objects and an exported registry |
-| Deliverables | Native AI document, PNG preview, specification and rendering trace |
-| Sequential element construction（逐元素叠加） | Add editable SVG graphical units in order, with adjustable pacing and optional GIF replay |
-| Multi-cursor swarm presentation（多鼠标集群，可选） | 2–30 colored cursors accompany spatial batches of real vector objects |
-| MCP, PDF/SVG export, automated visual QC | Planned |
+Start with what the scientist needs to change. A panel can be one closed path with a stroke and fill. A multiline label belongs in one text frame. Separate particles, holes, projected faces and leader lines may each carry meaning. Preserve them, the continuity of curves and the stacking order. Use local tracing when the boundary calls for it. [How duplicate outlines are handled](docs/semantic_geometry.md)
 
-The Python CLI does not contain a language model or an OCR service. Image interpretation and specification authoring are performed by the host agent. Complex illustration reconstruction and recovery of original chart data are outside the current FigureSpec renderer's scope.
+## Installation
+
+Use **Windows 10/11**, a licensed local Illustrator with first launch complete, and **Python 3.9+**. Desktop checks used Illustrator 2022 (26.3.1) and Python 3.9.13. The Windows offline test matrix covers Python 3.9 and 3.12. Illustrator 2020 and other desktop versions remain unverified.
+
+**With Codex** or another agent that can load a Skill and run local Windows commands, try this request.
+
+> Install the entire repository from https://github.com/LY2260879/scientific-illustrator-agent in your active Skill directory. Preserve any existing copy. Report the selected SKILL.md path and version, create a .venv there, install requirements.txt and check Illustrator. Use that environment to draw the included PM2.5 example twice with unique output names.
+
+A remote chat alone cannot control your desktop. For a manual installation, put the whole extracted folder in your host’s Skill directory, for example `~/.agents/skills/scientific-illustrator-agent/` for Codex. Reload the host if needed. Keep one active copy. Compare the version in [SKILL.md](SKILL.md) with [pyproject.toml](pyproject.toml).
+
+**Without an agent**, [download the current source ZIP](https://github.com/LY2260879/scientific-illustrator-agent/archive/refs/heads/main.zip) and extract it. The [v0.5.0 release](https://github.com/LY2260879/scientific-illustrator-agent/releases/tag/v0.5.0) also runs the renderer. Its original ZIP predates the [water plan](docs/examples/water.plan.json). Use the current tree for the complete tutorial.
+
+Open PowerShell in the folder containing `SKILL.md` and `requirements.txt`. Run each line in order and stop on errors. Create the environment once. In a new terminal, set `$py` again from this folder.
+
+```powershell
+python -m venv .venv
+$py = (Resolve-Path '.\.venv\Scripts\python.exe').Path
+& $py -m pip install -r requirements.txt
+& $py -m pip check
+& $py examples/hello_illustrator.py --connect-only
+```
+
+Look for the Illustrator and JSX versions and `Illustrator connected successfully`. COM can start Illustrator. No document is created by this check.
+
+## First figure
+
+```powershell
+& $py examples/render_spec.py examples/specs/pm25_workflow.json --validate-only
+& $py examples/render_spec.py examples/specs/pm25_workflow.json
+```
+
+Look for `Valid`, then open the AI and PNG paths printed under `outputs/`. Our sample produced 21 editable objects including eight text frames. Try editing just one label. Repeating the command creates fresh files. The specification, registry and JSX log next to the AI help diagnose this FigureSpec run.
+
+**Try your own request** · “Draw a vertical workflow from sampling to filtration, analysis and reporting. Keep each label editable. Save a new AI and PNG.” [Nine prompts for drawing and revision](docs/prompts.md)
+
+## Verify a saved figure
+
+Run this in the same PowerShell session. The [source scene](examples/specs/component_process.json) and [edit plan](docs/examples/water.plan.json) are paired. Change the `water` folder name on repeat runs. Resolve any preflight findings before drawing.
+
+```powershell
+$scene = 'examples/specs/component_process.json'
+$plan = 'docs/examples/water.plan.json'
+$ai = 'outputs/water/artwork.ai'
+& $py examples/verify_delivery.py plan $plan --scene $scene
+& $py examples/render_artwork.py $scene --output $ai --preview-scale 200 --delivery-plan $plan
+& $py examples/verify_delivery.py check $ai $plan --scene $scene
+```
+
+- **Inspect the drawing.** On a copy, hide `SCI_PATH_Collar` and `SCI_PATH_CollarDetail` in the Layers panel. Select `SCI_PATH_Transfer`. It has two anchors. Restore both shapes and edit `SCI_TEXT_ColumnLabel` with the Type tool.
+- **Check the evidence.** Our run mapped 37 native leaves to 18 parts and ran 40 probes, including moves, scaling, recoloring, text edits and hiding foreground objects. The plan protects all eight text values. “Adsorption” and “Absorption” would describe different processes.
+- **Keep the inputs.** Store the original scene, plan, AI and `delivery-audit.json` together. `check` reads evidence. It does not rerun desktop edits. Changed inputs require fresh verification. Only report a formal pass after `PASSED` and a successful check. Investigate `REVIEW_REQUIRED` or `FAILED`. [Delivery contract](docs/delivery_audit.md)
+
+## Gallery and capabilities
+
+| Task | Example | Scope |
+| --- | --- | --- |
+| Plan a workflow or reconstruct a simple layout | [PM2.5](examples/specs/pm25_workflow.json) · [Reference diagram](examples/specs/reference_demo.json) | FigureSpec supports adjacent steps in horizontal or vertical auto-layout and normalized reference placement. |
+| Rebuild a complex illustration | [SOC graphical abstract and reference](examples/soc_graphical_abstract/README.md) | The agent interprets the reference. Artwork retains editable labels, paths and gradients. The SOC curves and textures are visual approximations. |
+| Project solids and preserve occlusion | [Curved arrow](examples/specs/projected_curved_arrow.json) · [Prism](docs/occlusion.md) | Straight or circular-bend arrows and cuboids use a shared camera. Author inter-object stacking explicitly. |
+| Assemble instruments or particles | [Vessels](examples/specs/component_water.json) · [Lattices](examples/specs/component_materials.json) | Orthographic cylindrical shells, equal-radius spheres and one cubic per port connection. Regenerate from source to update connections after parameter changes. |
+| Clean up an existing SVG | [Progressive drawing](docs/progressive_svg.md) | Supported vector subset only. Confirmed duplicate edges can be removed from the import copy. Check ambiguous marks manually. |
+
+### Optional multi-cursor demonstration
+
+Maximize Illustrator, keep the view fixed and use an unused output folder. One COM worker creates real objects in batches. A Tk overlay animates 2–30 cursors. Press Esc to cancel between batches.
+
+```powershell
+& $py examples/swarm_draw.py --scene-json examples/specs/projected_solids.json --output-dir outputs/swarm_01 --cursors 4 --duration 5 --start-delay 1
+```
+
+[Watch the SOC recording](https://github.com/user-attachments/assets/ee5a36a9-d238-44db-8cca-ce4f40893d63) · [Cursor controls](docs/swarm_demo.md) · [Windows DLL help](docs/validation.md#pywin32) · [SOC preview](examples/soc_graphical_abstract/preview.png)
 
 ## Architecture
 
 ```mermaid
 flowchart TD
-    A[User idea or reference image] --> B[AI agent + Skill]
-    B --> C[FigureSpec JSON]
-    B --> J[Artwork and component parameters]
-    J --> E
-    C --> D[Pydantic validation + layout]
-    D --> E[Python renderer]
-    E --> F[Windows COM]
-    F --> G[ExtendScript]
-    G --> H[Adobe Illustrator: editable vectors and text]
-    H --> I[AI document + PNG preview]
-    I --> K[Optional delivery audit on a reopened copy]
+    A[Agent interprets request and reference] --> B[Select editable parts and geometry]
+    B --> F[FigureSpec · layout]
+    B --> G[Artwork · projections and ports]
+    B --> S[SVG · validate and check declared outlines]
+    F --> N[Native drawing]
+    G --> N
+    G --> W[Optional multi-cursor batches]
+    S --> W
+    S --> I[Instant or progressive import]
+    N --> X[Python · COM · JSX]
+    W --> X
+    I --> X
+    X --> D[Illustrator · AI and PNG]
+    B --> P[Formal plan and preflight]
+    P --> V[Reopen copy and test edits]
+    D --> V
+    E[External AI and evidence] --> V
+    V --> R[Check receipt and applicable source bindings]
 ```
 
-The intermediate specification keeps automatic workflow placement in the layout engine. COM serves as the bridge to Illustrator; reusable JSX performs document operations.
+Prepare the edit plan before formal rendering. A quick preview can omit that step. For native multi-cursor jobs retain the original input alongside the flattened scene. SVG reveal mode still requires review.
 
-## Requirements
+Geometry checks cover supported object structure. Optional reference probes compare selected pixels on aligned images. A passing delivery audit covers declared edits and file identity. Human review remains essential for scientific meaning and visual fidelity. The CLI has no built-in OCR or language model. Original measurements cannot be recovered reliably from a screenshot.
 
-- Windows 10/11 with an interactive desktop session.
-- A licensed, locally installed Adobe Illustrator, with initial setup completed.
-- Python 3.9 or later with the dependencies in `requirements.txt`.
-- An AI agent capable of reading this Skill and running local Python commands, when using natural-language input.
-
-**Verified environment:** Illustrator 2022 (26.3.1), Python 3.9.13. Compatibility with Illustrator 2020 is a design target, not a tested guarantee. This project does not depend on Adobe's newer MCP integrations.
-
-## Installation
-
-### Windows source installation
-
-For a published version, download its source ZIP from the release page. To test the code you are viewing, select **Code → Download ZIP** on that branch and extract it. Use the entire source tree as the Skill directory.
-
-To clone the current default branch instead, run the first command below. For a ZIP installation, open PowerShell in the extracted directory and start at the virtual environment step.
-
-```powershell
-git clone --depth 1 https://github.com/LY2260879/scientific-illustrator-agent.git
-cd scientific-illustrator-agent
-python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-```
-
-### Agent Skill
-
-The repository root contains [SKILL.md](SKILL.md) and its runtime resources. Install the **whole repository**, not only the Markdown file.
-
-In Codex, ask:
-
-> Install the Skill from https://github.com/LY2260879/scientific-illustrator-agent, using the repository root as the skill directory.
-
-For manual installation, place the repository contents in `~/.codex/skills/scientific-illustrator-agent/`, then install the Python dependencies there. Other agents need a compatible Skill loader and permission to execute local commands. The package provides a CLI Skill with local COM execution.
-
-## Quick start
-
-Run the following from the repository root using the virtual environment created above.
-
-### Check Illustrator
-
-```powershell
-.\.venv\Scripts\python.exe examples/hello_illustrator.py --connect-only
-```
-
-Expected output includes the Illustrator version and `Illustrator connected successfully`. COM may launch Illustrator automatically; bringing its window to the foreground is not guaranteed.
-
-### Create a first document
-
-```powershell
-.\.venv\Scripts\python.exe examples/hello_illustrator.py --output outputs/hello.ai
-```
-
-Creates a new document with a blue rounded rectangle, editable text and a line, then saves an AI file.
-
-### Render a scientific workflow
-
-```powershell
-.\.venv\Scripts\python.exe examples/render_spec.py examples/specs/pm25_workflow.json --validate-only
-.\.venv\Scripts\python.exe examples/render_spec.py examples/specs/pm25_workflow.json --output outputs/workflow.ai
-```
-
-Use a new output name for subsequent runs: existing outputs are intentionally not overwritten.
-
-### Use natural language
-
-Example requests for an agent with this Skill installed:
-
-> Create a vertical workflow in Illustrator: data input, preprocessing, analysis, evaluation and results. Keep each label editable.
-
-> Reconstruct this simple reference diagram with editable shapes and one text frame per original text block.
-
-The agent should read the schema, write and validate a FigureSpec, render it, and inspect the PNG preview. See [input modes](docs/input_modes.md), [the schema](src/models/figure_spec.py), and [example specifications](examples/specs).
-
-### Reuse components and verify editable artwork
-
-On Windows, use a fresh output directory for each drawing. This example builds connected vessels and a packed bed from a shared projection. Adjust an instance in the source JSON and regenerate to move its connections with it.
-
-```powershell
-python examples/verify_delivery.py catalog --capability component_connections
-python examples/render_artwork.py examples/specs/component_process.json --validate-only
-python examples/render_artwork.py examples/specs/component_process.json --output outputs/process/artwork.ai --preview-scale 200
-```
-
-For a formal handoff, prepare a [delivery plan](docs/delivery_audit.md) identifying the parts, edit operations and protected text. Pass `--delivery-plan` when rendering. Keep the original scene, plan, AI and generated `delivery-audit.json` together. Use the original scene for source checks, including after multi-cursor drawing.
-
-```powershell
-python examples/verify_delivery.py plan plan.json --scene original.json
-python examples/render_artwork.py original.json --output outputs/verified/artwork.ai --delivery-plan plan.json
-python examples/verify_delivery.py check outputs/verified/artwork.ai plan.json --scene original.json
-```
-
-Only a passing check applies to those exact inputs. A review finding needs investigation. The audit cannot establish the scientific meaning of inferred shapes or reconstruct missing source measurements. [Parameters and ports](docs/artwork_geometry.md) · [Delivery checks](docs/delivery_audit.md)
-
-### Project a 3D Artwork scene
-
-```powershell
-python examples/render_artwork.py examples/specs/projected_solids.json --validate-only
-python examples/render_artwork.py examples/specs/projected_solids.json --output outputs/solids.ai
-```
-
-The regression scene uses an editable arrow behind a cuboid and one native two-line label. Keep the source JSON when a new view or 3D adjustment is needed. [Artwork geometry and text contract](docs/artwork_geometry.md)
-
-### Sequential element construction（逐元素叠加）
-
-Watch an editable figure build up in the source order. Illustrator adds a real
-graphical unit at each step. A unit is one top-level SVG shape or group and may
-contain several paths and a complete text block. `--batch-size 1` refreshes after
-each unit. Larger batches add several units at each refresh.
-
-```powershell
-.\.venv\Scripts\python.exe examples/progressive_svg.py --source-svg examples/specs/progressive_demo.svg --output-dir outputs/sequential_01 --mode progressive --batch-size 1 --duration 30 --start-delay 5 --live-only
-```
-
-The command saves `progressive.ai` and `final.png`. Omit `--live-only` to also
-export intermediate PNG frames and a `build.gif` replay. Whole gradient-filled
-paths stay together as graphical units. Timing and supported SVG features are
-described in the progressive construction guide. [Sequential drawing options](docs/progressive_svg.md)
-
-### Multi-cursor swarm presentation（多鼠标集群，可选）
-
-Open and maximize Illustrator, then run the public SOC reconstruction example.
-
-```powershell
-.\.venv\Scripts\python.exe examples/swarm_draw.py --scene-json examples/soc_graphical_abstract/scene.json --output-dir outputs/soc_swarm_01 --cursors 12 --duration 40 --start-delay 5
-```
-
-The canvas aligns automatically. Several regions advance together while colored
-cursors follow their primitives. A single COM worker submits spatial drawing
-batches, and a local Tk window animates the cursors. `--cursors` selects the
-presentation cursor count, with `--agents` accepted as an alias. The standard
-workflow and progressive SVG commands remain available through their existing
-entry points.
-
-The scene and JSX renderer are loaded once. The SOC case uses 553 objects,
-including 11 native gradient fills and 19 editable arrows. Each colored
-ribbon and each solid triangular arrow is one complete Illustrator path.
-For adjustable Stroke-panel endpoints, select a bundled native style as
-described in [the arrow geometry guide](docs/swarm_demo.md).
-Small index-only COM calls draw the spatial batches, followed by full object
-and text verification before saving.
-
-https://github.com/user-attachments/assets/ee5a36a9-d238-44db-8cca-ce4f40893d63
-
-The video shows the multi-cursor drawing process in Illustrator. The editable reconstruction in the
-case includes 493 paths and 60 complete text blocks. Its curves and decorative
-textures are visual approximations. [Case and replay commands](examples/soc_graphical_abstract/README.md) · [Cursor presentation guide](docs/swarm_demo.md)
-
-The case also includes the original reference PNG at 3180 × 2184 pixels,
-copied byte-for-byte from the supplied source. [Download the original-resolution reference](examples/soc_graphical_abstract/reference.png?raw=true)
-
-### Execute generated commands through COM
-
-Native scene runs emit `commands.jsx`. From a Python session with pywin32,
-use the absolute path to the generated file.
-
-```python
-import win32com.client
-
-app = win32com.client.Dispatch("Illustrator.Application")
-app.DoJavaScriptFile(r"C:\work\scientific-illustrator-agent\outputs\soc_swarm_01\commands.jsx")
-```
-
-`DoJavaScriptFile` creates the editable artwork in a new document. The Python
-`swarm_draw.py` entry point also runs the desktop cursor animation and saves AI
-and PNG outputs. Short scripts can be submitted with `app.DoJavaScript(...)`.
-
-## Outputs and document handling
-
-For optional progressive drawing of existing vector SVG artwork, see [progressive construction](docs/progressive_svg.md). The command supports `--mode progressive --duration 30` or `--mode instant`; both save editable AI and a PNG preview. GIF recording is optional. This entry point does not trace bitmap images.
-
-Each FigureSpec render produces:
-
-- `.ai`: native Illustrator document.
-- `.png`: preview exported from Illustrator.
-- `.spec.json`: the input specification.
-- `.registry.json`: observed object names, text counts and warnings.
-- `.jsx.log`: rendering trace for troubleshooting.
-
-Rendering creates a new document and checks text contents and object counts. It does not adopt the user's existing document for editing. There is no transactional rollback: a failed operation can leave a partial new document or partial output files for inspection. The renderer does not automatically close Illustrator or retry failed mutations.
-
-The public SOC reconstruction scene and its exported preview are included under
-`examples/soc_graphical_abstract/`. Other private research examples, output files
-and runtime logs are excluded from this repository.
-
-## Development and validation
-
-```powershell
-.\.venv\Scripts\python.exe -m pip install "pytest>=7,<9"
-.\.venv\Scripts\python.exe -m pytest -q
-```
-
-GitHub Actions runs the offline suite for pushes and pull requests on `main`
-using Python 3.9 and 3.12 on Windows. The suite covers the COM wrapper,
-specification validation, layout, SVG input validation, cursor planning,
-alignment, cancellation, 3D projection and occlusion. Illustrator integration
-tests are skipped in this workflow. [Windows offline workflow](.github/workflows/windows-offline.yml)
-
-### Illustrator release checks
-
-Before tagging a release, confirm the Windows workflow is green for the release
-commit. Check out that same commit on an interactive Windows desktop with
-Illustrator, then run the full suite and the four-cursor smoke test. Choose a
-fresh output directory for the smoke test.
-
-```powershell
-python examples/hello_illustrator.py --connect-only
-$env:ILLUSTRATOR_INTEGRATION = '1'
-python -m pytest -q
-python examples/swarm_draw.py --scene-json examples/specs/projected_solids.json --output-dir outputs/swarm_release_check --cursors 4 --duration 5 --start-delay 1
-```
-
-Verify that the desktop cases ran without skips, the smoke test finishes with
-`status: complete` in `process.json`, and the generated AI and PNG are present.
-Record the commit, Python and Illustrator versions, and test results in the
-release notes. Desktop coverage includes native arrows, gradient direction,
-hidden geometry and editable multiline text after reopening an AI file.
-
-```text
-SKILL.md              Agent workflow and operational guidance
-src/illustrator/      COM bridge, JSX builder and drawing scripts
-src/models/           FigureSpec validation
-src/layout/           2D layout, arrow geometry, projected solids and stacking
-src/renderer/         Document rendering and output verification
-examples/             Connection demo and generic specifications
-tests/                Offline tests and manual connection entry point
-docs/                 Input modes, capability audit, roadmap and knowledge library
-```
+[Input modes](docs/input_modes.md) · [Geometry and parameters](docs/artwork_geometry.md) · [Research drawing library](docs/knowledge/README.md) · [Validation](docs/validation.md)
 
 ## Troubleshooting
 
-| Symptom | Suggested check |
+| Symptom | What to check |
 | --- | --- |
-| Dispatch fails or COM is not registered | Confirm local Illustrator installation; complete first-launch dialogs; repair the installation if necessary. |
-| Illustrator cannot start / `0x80080005` | Try a normal interactive desktop terminal and inspect pending application dialogs; a restricted execution environment can block desktop COM. |
-| COM reports Illustrator is busy | Finish modal dialogs and wait for the application to become idle before a new operation. |
-| DoJavaScript or JSX error | Inspect the exception and rendering trace; ExtendScript uses legacy syntax and API availability varies by version. |
-| Native application error / `0x80010105` | Preserve any open work, recover Illustrator, then run the connection check before attempting a new render. |
-| Missing characters | Choose an installed font that supports the required language; keep JSON and logs encoded as UTF-8. |
-| Save or export fails | Check the output directory, `.ai` extension and existing files; quote paths containing spaces. |
+| Missing module or wrong version | Run `& $py -c "import sys; print(sys.executable)"` and `& $py -m pip check`. Confirm the selected Skill folder and reinstall requirements there. |
+| COM unavailable or busy | Use a signed-in interactive Windows desktop. Finish startup and modal dialogs. Check COM registration if Dispatch fails. Run the connection check again before drawing. |
+| Missing glyphs, PARM or JSX error | Check font coverage, save your work and inspect the log. A failed operation may leave a partial document. Avoid repeated writes. |
+| Existing output or stale audit | Use a new folder and the matching scene and plan. Regenerate and verify the saved document. |
 
-A native crash occurred during early text-property experiments. The simplified renderer subsequently passed local integration checks, but the root cause was not established. The project remains experimental.
+## Roadmap and contributions
 
-## Roadmap
+Next priorities include evaluation on unfamiliar figures, complex contours and visual difference checks. General in-place editing of arbitrary AI documents, full automatic visual review, MCP and general PDF/SVG export remain outside this workflow. [Architecture and roadmap](docs/design_architecture.md) · [Capability audit](docs/capability_audit.md)
 
-- Structured MCP tools backed by the existing renderer.
-- Extend progressive rendering to more input formats and layouts.
-- Broader scientific primitives and graph routing.
-- Additional export formats and object editing operations.
-- Geometry checks and a preview-driven visual review loop.
+Please include Windows, Python and Illustrator versions and a minimal reproducible example in issues. Remove confidential research content and credentials from shared files.
 
-## Contributing
-
-Issues with minimal specifications and reproducible steps are welcome. Include Windows, Python and Illustrator versions, expected behavior and relevant error messages. Remove confidential research content and credentials before sharing logs or reference files.
+## License
 
 No open-source license has been selected yet. Public repository visibility does not itself grant a license to redistribute or commercially reuse the code.
-
-## References
-
-- [Adobe Illustrator scripting documentation](https://helpx.adobe.com/illustrator/using/scripting.html)
-- [Skill entry point](SKILL.md)
-- [Input modes and text preservation](docs/input_modes.md)
 
 ## Star History
 

@@ -1,6 +1,6 @@
 # Pen Mode · Experimental / Windows Preview
 
-[Drawing modes](../README.md#drawing-modes--demonstrations) · [中文说明](#单手执笔) · [Prism recording](media/pen.mp4?raw=true) · [Scene](../examples/specs/occluded_prism.json)
+[Pen Mode example](../README.md#pen-mode--experimental--windows-preview) · [中文说明](#单手执笔) · [Prism recording](media/pen.mp4?raw=true) · [Scene](../examples/specs/occluded_prism.json)
 
 Use this optional presentation for an Artwork scene. The Windows overlay animates a single hand, then Illustrator creates each finished object in the scene’s stacking order. For formal delivery use the [standard workflow](delivery_audit.md). The pen command has no `--delivery-plan` option.
 

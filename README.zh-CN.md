@@ -1,4 +1,4 @@
-# <img src="docs/media/monogram.webp" width="48" height="48" align="middle" alt=""> Scientific Illustrator Agent
+# <img src="docs/media/monogram.webp" width="48" height="48" align="absmiddle" alt=""> Scientific Illustrator Agent
 
 [English](README.md) · 简体中文 · [![Release](https://img.shields.io/github/v/release/LY2260879/scientific-illustrator-agent?label=Release&color=256573)](https://github.com/LY2260879/scientific-illustrator-agent/releases/latest) [![Windows offline tests](https://github.com/LY2260879/scientific-illustrator-agent/actions/workflows/windows-offline.yml/badge.svg)](https://github.com/LY2260879/scientific-illustrator-agent/actions/workflows/windows-offline.yml)
 

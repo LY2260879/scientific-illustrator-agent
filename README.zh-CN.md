@@ -1,4 +1,4 @@
-# Scientific Illustrator Agent
+# <img src="docs/media/monogram.webp" width="48" height="48" align="middle" alt=""> Scientific Illustrator Agent
 
 [English](README.md) · 简体中文 · [![Release](https://img.shields.io/github/v/release/LY2260879/scientific-illustrator-agent?label=Release&color=256573)](https://github.com/LY2260879/scientific-illustrator-agent/releases/latest) [![Windows offline tests](https://github.com/LY2260879/scientific-illustrator-agent/actions/workflows/windows-offline.yml/badge.svg)](https://github.com/LY2260879/scientific-illustrator-agent/actions/workflows/windows-offline.yml)
 
@@ -64,24 +64,43 @@ flowchart TD
 | 组合仪器与颗粒 | [容器](examples/specs/component_water.json) · [晶格](examples/specs/component_materials.json) | 正交投影圆柱壳体、等径球和端口间单段三次曲线。变更参数后重新生成，管端才会跟随更新。 |
 | 整理已有 SVG | [逐元素绘制](docs/progressive_svg.md) | 支持部分矢量 SVG。可从导入副本中清理已确认的重复轮廓，有歧义的标记需复核。 |
 
-### 多鼠标绘制演示
+### Drawing Modes（绘制模式）
 
-运行前，请按[安装说明](#安装)在当前 PowerShell 窗口中设置 `$py`。
+先按[安装说明](#安装)在 PowerShell 中设置 `$py`。以下示例可单独运行，每次请换用新的输出路径。前两种模式也支持 [macOS](docs/macos.md)。
 
-请使用新的输出目录。单个工作进程分批创建原生对象，演示层展示 2–30 个彩色光标。按 Esc 可在批次之间停止，Mac 上需要演示窗口获得键盘焦点。Windows 上请最大化 Illustrator 并保持视图不变。Mac 使用同一条命令，获得辅助功能权限后默认跟随主屏画板，也可用[手动框选或指定位置](docs/macos.md#cursor-presentation)。
+#### 常规模式 · Standard Mode
+
+常规出图可[直接渲染 Artwork 场景](docs/occlusion.md)。要逐元素展示绘制过程，可按 SVG 源文件顺序添加图形。下面的示例每次添加一个图形或编组，依次画出背景、输入框、箭头和结果节点，文字仍可编辑。[逐元素绘制说明](docs/progressive_svg.md)
 
 ```powershell
-& $py examples/swarm_draw.py --scene-json examples/specs/projected_solids.json --output-dir outputs/swarm_01 --cursors 4 --duration 5 --start-delay 1
+& $py examples/progressive_svg.py `
+  --source-svg examples/specs/progressive_demo.svg `
+  --output-dir outputs/sequence_01 --mode progressive `
+  --batch-size 1 --duration 8 --start-delay 1 --live-only
+```
+
+<a name="多鼠标绘制演示"></a>
+
+#### 多鼠标集群 · Multi-Cursor Mode
+
+单个工作进程分批创建原生对象，2–30 个彩色光标标出绘制位置。下面用 4 个光标绘制投影几何体。Windows 上请最大化 Illustrator 并保持视图不变。按 Esc 可在批次间停止，Mac 上需让演示窗口获得焦点。[Mac 定位与权限](docs/macos.md#cursor-presentation)
+
+```powershell
+& $py examples/swarm_draw.py `
+  --scene-json examples/specs/projected_solids.json `
+  --output-dir outputs/swarm_01 --cursors 4 --duration 5 --start-delay 1
 ```
 
 [观看 SOC 绘制录像](https://github.com/user-attachments/assets/ee5a36a9-d238-44db-8cca-ce4f40893d63) · [光标控制说明](docs/swarm_demo.md) · [Windows DLL 排错](docs/validation.md#pywin32) · [SOC 静态预览](examples/soc_graphical_abstract/preview.png)
 
-### 单手执笔演示 · Pen Mode
+#### 单手执笔演示 · Pen Mode
 
-**Experimental / Windows Preview** · 先绘制背景，再由一只手沿轮廓逐笔描绘棱柱。Illustrator 生成可编辑的原生对象，手形和临时笔迹不写入成品。请保持画布不动，每次使用新输出目录。
+**Experimental / Windows Preview** · 先绘制背景，再由一只手沿轮廓逐笔描绘棱柱。Illustrator 生成可编辑的原生对象，手形和临时笔迹不写入成品。请保持画布不动。
 
 ```powershell
-& $py examples/draw_scene_with_pen.py examples/specs/occluded_prism.json --reference examples/specs/occluded_prism_reference.png --output-dir outputs/pen --seconds 12 --base-items 1 --live-only
+& $py examples/draw_scene_with_pen.py examples/specs/occluded_prism.json `
+  --reference examples/specs/occluded_prism_reference.png `
+  --output-dir outputs/pen --seconds 12 --base-items 1 --live-only
 ```
 
 [执笔说明与实录](docs/pen_mode.md#单手执笔) · 已在 Windows 的 Illustrator 2022 实测。macOS 暂不支持实时执笔。

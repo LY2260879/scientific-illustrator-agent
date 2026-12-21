@@ -4,13 +4,44 @@ English · [简体中文](README.zh-CN.md) · [![Release](https://img.shields.io
 
 **Create editable scientific figures in Adobe Illustrator on Windows and macOS.** With semantic vector reconstruction, your agent turns a description or reference into native paths, groups and text you can revise.
 
-[Install](#installation) · [Draw your first figure](#first-figure) · [Try the water example](#verify-a-saved-figure) · [Prompt gallery](docs/prompts.md) · [Release notes](CHANGELOG.md)
+[Drawing modes](#drawing-modes--demonstrations) · [Install](#installation) · [Draw your first figure](#first-figure) · [Try the water example](#verify-a-saved-figure) · [Prompt gallery](docs/prompts.md) · [Release notes](CHANGELOG.md)
 
-## Multi-cursor swarm demo
+## Drawing Modes & Demonstrations
 
-https://github.com/user-attachments/assets/ee5a36a9-d238-44db-8cca-ce4f40893d63
+Choose [Standard Mode](#standard-mode) for editable artwork. To show construction, follow several regions at once or trace one contour at a time. Select a frame to open or download the Illustrator canvas recording.
 
-Watch the SOC graphical abstract take shape in Illustrator. Colored cursors show where each batch is drawn. You can edit individual paths and text in the finished figure. [Run the demo](#optional-multi-cursor-demonstration)
+| Standard Mode | Multi-Cursor Mode | Pen Mode |
+| :---: | :---: | :---: |
+| [![A green prism covering part of a horizontal arrow](docs/media/standard.webp)](docs/media/standard.mp4?raw=true) | [![Six colored cursors drawing a water treatment diagram](docs/media/multi-cursor.webp)](docs/media/multi-cursor.mp4?raw=true) | [![A hand tracing the side of the prism](docs/media/pen.webp)](docs/media/pen.mp4?raw=true) |
+| [▶ Prism and occlusion · 7 s](docs/media/standard.mp4?raw=true) | [▶ Water treatment · 20 s](docs/media/multi-cursor.mp4?raw=true) | [▶ Live pen · 16 s](docs/media/pen.mp4?raw=true) |
+
+All three recordings use Illustrator 2022 (26.3.1) on Windows. Standard and Multi-Cursor also support macOS. See [desktop tests on Illustrator 2026 (30.2.1)](macos_compatibility_report.md). Use the current checkout, set `$py` in PowerShell during [installation](#installation) and choose a fresh output path each time. In a [Mac terminal](docs/macos.md), replace `& $py` with `"$py"` for the first two commands.
+
+### Standard Mode
+
+Render the scene in one pass and save editable AI and PNG files. The video also hides and restores the particle and prism to reveal a single continuous arrow. The command renders the final figure and checks reference points. [Scene and occlusion checks](docs/occlusion.md) · [Formal delivery and edit tests](docs/delivery_audit.md)
+
+```powershell
+& $py examples/render_artwork.py examples/specs/occluded_prism.json --reference examples/specs/occluded_prism_reference.png --output outputs/standard.ai --preview-scale 200
+```
+
+### Multi-Cursor Mode
+
+One worker creates native objects in batches. Between 2 and 30 colored cursors show where each batch goes. This six-cursor example produces 29 paths and eight text frames. Maximize Illustrator on Windows and keep the view fixed. Esc stops between batches and requires presentation focus on Mac. [Cursor controls](docs/swarm_demo.md) · [Mac alignment and permissions](docs/macos.md#cursor-presentation) · [Windows DLL help](docs/validation.md#pywin32) · [Earlier SOC recording](https://github.com/user-attachments/assets/ee5a36a9-d238-44db-8cca-ce4f40893d63)
+
+```powershell
+& $py examples/swarm_draw.py --scene-json examples/specs/component_process.json --output-dir outputs/multi --cursors 6 --duration 9 --start-delay 1
+```
+
+### Pen Mode
+
+**Experimental / Windows Preview** · After the background, a hand follows the nib in a transparent window. Illustrator commits each completed object. The hand and temporary ink stay out of the artwork. Keep the view fixed. For a real canvas recording, replace `--live-only` with `--record-live` and install FFmpeg. Clear sensitive content first. Live Pen Mode is unavailable on macOS. [Controls, validation and replay differences](docs/pen_mode.md)
+
+```powershell
+& $py examples/draw_scene_with_pen.py examples/specs/occluded_prism.json --reference examples/specs/occluded_prism_reference.png --output-dir outputs/pen --seconds 12 --base-items 1 --live-only
+```
+
+These examples demonstrate drawing and editing. Researchers must verify the data, interpretation and permissions, document actual AI contributions and check the target journal’s policy. Editability and recordings cannot establish authorship or publication compliance.
 
 ## Design Philosophy · 设计理念
 
@@ -29,6 +60,8 @@ flowchart TD
     F --> N[Native drawing]
     G --> N
     G --> W[Optional multi-cursor batches]
+    G --> H[Optional single-pen commits]
+    H --> X
     S --> W
     S --> I[Instant or progressive import]
     N --> X[Python · COM / AppleScript · JSX]
@@ -53,7 +86,6 @@ Geometry checks cover supported object structure. Optional reference probes comp
 Start with what the scientist needs to change. A panel can be one closed path with a stroke and fill. A multiline label belongs in one text frame. Separate particles, holes, projected faces and leader lines may each carry meaning. Preserve them, the continuity of curves and the stacking order. Use local tracing when the boundary calls for it. [How duplicate outlines are handled](docs/semantic_geometry.md)
 In the [water treatment example](#verify-a-saved-figure), the coupling sits above the pipe. Hide or move the coupling and the pipe still connects both vessels as a single Bézier curve with just two anchors.
 
-
 ## Gallery and capabilities
 
 | Task | Example | Scope |
@@ -63,18 +95,6 @@ In the [water treatment example](#verify-a-saved-figure), the coupling sits abov
 | Project solids and preserve occlusion | [Curved arrow](examples/specs/projected_curved_arrow.json) · [Prism](docs/occlusion.md) | Straight or circular-bend arrows and cuboids use a shared camera. Author inter-object stacking explicitly. |
 | Assemble instruments or particles | [Vessels](examples/specs/component_water.json) · [Lattices](examples/specs/component_materials.json) | Orthographic cylindrical shells, equal-radius spheres and one cubic per port connection. Regenerate from source to update connections after parameter changes. |
 | Clean up an existing SVG | [Progressive drawing](docs/progressive_svg.md) | Supported vector subset only. Confirmed duplicate edges can be removed from the import copy. Check ambiguous marks manually. |
-
-### Optional multi-cursor demonstration
-
-Before running the demo, follow the [installation steps](#installation) to set `$py` in your current PowerShell session.
-
-Use an unused output folder. One worker creates native objects in batches, with 2–30 animated cursors. On Windows maximize Illustrator and keep the view fixed. Press Esc to cancel between batches. On Mac, Esc requires presentation focus. On macOS the same command tracks the artboard on the primary screen with Accessibility permission. See [cursor options](docs/macos.md#cursor-presentation) for drag calibration or fixed coordinates.
-
-```powershell
-& $py examples/swarm_draw.py --scene-json examples/specs/projected_solids.json --output-dir outputs/swarm_01 --cursors 4 --duration 5 --start-delay 1
-```
-
-[Watch the SOC recording](https://github.com/user-attachments/assets/ee5a36a9-d238-44db-8cca-ce4f40893d63) · [Cursor controls](docs/swarm_demo.md) · [Windows DLL help](docs/validation.md#pywin32) · [SOC preview](examples/soc_graphical_abstract/preview.png)
 
 ## Installation
 

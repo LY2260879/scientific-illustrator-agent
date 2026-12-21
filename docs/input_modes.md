@@ -9,7 +9,7 @@
 | 简单流程、已知节点位置 | [FigureSpec](../examples/render_spec.py) | 自动布局按顺序横排或竖排，连线只支持相邻节点。参考定位使用归一化坐标 |
 | 仪器、曲线、投影、局部渐变和遮挡 | [Artwork](../examples/render_artwork.py) | 先列科学部件与编辑需求，复用[组件、投影和端口](artwork_geometry.md)。在原始场景修改参数，再生成新文件 |
 | 已有矢量 SVG | [即时或逐元素导入](progressive_svg.md) | 仅支持规定子集，按[声明和几何证据](semantic_geometry.md)处理碎边。保护引线和有意义的独立标记 |
-| 需要展示过程 | [多鼠标](swarm_demo.md) 或 [单手执笔](../examples/draw_scene_with_pen.py) | 多光标适用于原生场景和支持的 SVG，单手执笔是 Artwork 演示，需要 FFmpeg |
+| 需要展示过程 | [多鼠标](swarm_demo.md) 或 [单手执笔](pen_mode.md) | 多光标适用于原生场景和支持的 SVG。实时单手执笔仅限 Windows 上的 Artwork，现场展示无需 FFmpeg，录屏或合成回放需要 FFmpeg |
 | 正式文件交付 | [统一验收](delivery_audit.md) | 绘制前选能力和编辑单元，预检计划。保存后重开副本，核对原始资料和回执。普通预览不等于验收 |
 
 ## FigureSpec 参考定位

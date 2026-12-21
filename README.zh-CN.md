@@ -4,13 +4,44 @@
 
 **在 Windows 和 macOS 版 Adobe Illustrator 中绘制可继续修改的科研图。** 从文字描述或参考图出发，智能助手按科学含义拆分对象，通过语义化矢量重建生成原生路径、编组和可编辑文字。
 
-[安装](#安装) · [第一张图](#第一张图) · [复现仪器图](#验收保存后的图稿) · [提示词库](docs/prompts.md) · [版本记录](CHANGELOG.md)
+[绘图模式](#绘图模式与演示--drawing-modes--demonstrations) · [安装](#安装) · [第一张图](#第一张图) · [复现仪器图](#验收保存后的图稿) · [提示词库](docs/prompts.md) · [版本记录](CHANGELOG.md)
 
-## 多鼠标集群绘制演示
+## 绘图模式与演示 · Drawing Modes & Demonstrations
 
-https://github.com/user-attachments/assets/ee5a36a9-d238-44db-8cca-ce4f40893d63
+[常规绘图](#常规绘图--standard-mode)适合直接交付可编辑图稿。要展示绘制过程，可选择多光标分批绘制，或让一只手逐笔描绘。点击下方画面打开或下载 Illustrator 2022 画布实录。
 
-这段实录展示了 Illustrator 如何分批绘制 SOC 图形摘要。彩色光标标出各区域的绘制进度，生成的路径和文字都可以单独编辑。[运行演示](#多鼠标绘制演示)
+| Standard Mode | Multi-Cursor Mode | Pen Mode |
+| :---: | :---: | :---: |
+| [![绿色棱柱遮住水平箭头](docs/media/standard.webp)](docs/media/standard.mp4?raw=true) | [![六个光标分批绘制水处理设备](docs/media/multi-cursor.webp)](docs/media/multi-cursor.mp4?raw=true) | [![手握笔沿棱柱侧面描边](docs/media/pen.webp)](docs/media/pen.mp4?raw=true) |
+| [▶ 棱柱与遮挡 · 7 s](docs/media/standard.mp4?raw=true) | [▶ 水处理示意图 · 20 s](docs/media/multi-cursor.mp4?raw=true) | [▶ 实时执笔 · 16 s](docs/media/pen.mp4?raw=true) |
+
+三段视频均在 Windows 的 Illustrator 2022（26.3.1）录制。常规和多光标模式也支持 macOS，已有 [Illustrator 2026（30.2.1）实测记录](macos_compatibility_report.md)。请使用当前源码，按[安装说明](#安装)设置 PowerShell 的 `$py`，每次换用新输出路径。在 [Mac 终端](docs/macos.md)运行前两条命令时，将 `& $py` 换成 `"$py"`。
+
+### 常规绘图 · Standard Mode
+
+一次绘制原生对象并导出 AI 和 PNG。视频额外隐藏并恢复粒子和棱柱，让你看清下方的完整箭头。命令只生成成品并核对参考点。[场景与遮挡检查](docs/occlusion.md) · [正式交付与编辑验收](docs/delivery_audit.md)
+
+```powershell
+& $py examples/render_artwork.py examples/specs/occluded_prism.json --reference examples/specs/occluded_prism_reference.png --output outputs/standard.ai --preview-scale 200
+```
+
+### 多光标集群 · Multi-Cursor Mode
+
+单个工作进程分批创建对象，2–30 个彩色光标标出当前绘制位置。示例使用 6 个光标，生成 29 条路径和 8 个文字对象。Windows 上请最大化 Illustrator 并固定视图。按 Esc 可在批次间停止，Mac 上需让演示窗口获得焦点。[光标控制](docs/swarm_demo.md) · [Mac 定位与权限](docs/macos.md#cursor-presentation) · [Windows DLL 排错](docs/validation.md#pywin32) · [旧版 SOC 实录](https://github.com/user-attachments/assets/ee5a36a9-d238-44db-8cca-ce4f40893d63)
+
+```powershell
+& $py examples/swarm_draw.py --scene-json examples/specs/component_process.json --output-dir outputs/multi --cursors 6 --duration 9 --start-delay 1
+```
+
+### 单手执笔 · Pen Mode
+
+**Experimental / Windows Preview** · 预绘背景后，手形在透明窗口中跟随笔尖。每个对象画完后，Illustrator 创建原生矢量。手形和临时线不写入图稿。保持视图不动。下方命令只现场展示，将 `--live-only` 换为 `--record-live` 可用 FFmpeg 录制画布区域。请先移开敏感内容。macOS 无实时执笔支持。[操作、验证与回放区别](docs/pen_mode.md)
+
+```powershell
+& $py examples/draw_scene_with_pen.py examples/specs/occluded_prism.json --reference examples/specs/occluded_prism_reference.png --output-dir outputs/pen --seconds 12 --base-items 1 --live-only
+```
+
+示例只演示绘制与编辑。科研人员须核实数据、科学含义和来源授权，记录 AI 实际参与并查阅目标期刊政策。可编辑性和演示录像不能证明作者身份或投稿合规。
 
 ## Design Philosophy · 设计理念
 
@@ -29,6 +60,8 @@ flowchart TD
     F --> N[原生绘制]
     G --> N
     G --> W[可选多光标分批执行]
+    G --> H[可选单手逐对象绘制]
+    H --> X
     S --> W
     S --> I[即时或逐元素导入]
     N --> X[Python · COM / AppleScript · JSX]
@@ -53,7 +86,6 @@ flowchart TD
 先弄清研究者下一步要改什么。面板的填色和描边可以交给同一条闭合路径，多行标签可以放在一个文字框里。颗粒、孔洞、投影面和引出线可能各有科学意义，需要分别保留。保持曲线连续，按遮挡关系分层和编组。复杂边界需要时可局部辅助描摹。[重复轮廓如何处理](docs/semantic_geometry.md)
 在[水处理装置示例](#验收保存后的图稿)中，接头与管线分层绘制。隐藏或移动接头后，两只容器之间的管线仍是一条完整的贝塞尔曲线，只有两个锚点。
 
-
 ## 案例与能力范围
 
 | 任务 | 示例 | 能力边界 |
@@ -63,18 +95,6 @@ flowchart TD
 | 绘制立体投影和遮挡 | [弧形箭头](examples/specs/projected_curved_arrow.json) · [棱柱](docs/occlusion.md) | 直箭头、平面内圆弧箭头和长方体共享相机，跨对象遮挡需明确指定。 |
 | 组合仪器与颗粒 | [容器](examples/specs/component_water.json) · [晶格](examples/specs/component_materials.json) | 正交投影圆柱壳体、等径球和端口间单段三次曲线。变更参数后重新生成，管端才会跟随更新。 |
 | 整理已有 SVG | [逐元素绘制](docs/progressive_svg.md) | 支持部分矢量 SVG。可从导入副本中清理已确认的重复轮廓，有歧义的标记需复核。 |
-
-### 多鼠标绘制演示
-
-运行前，请按[安装说明](#安装)在当前 PowerShell 窗口中设置 `$py`。
-
-请使用新的输出目录。单个工作进程分批创建原生对象，演示层展示 2–30 个彩色光标。按 Esc 可在批次之间停止，Mac 上需要演示窗口获得键盘焦点。Windows 上请最大化 Illustrator 并保持视图不变。Mac 使用同一条命令，获得辅助功能权限后默认跟随主屏画板，也可用[手动框选或指定位置](docs/macos.md#cursor-presentation)。
-
-```powershell
-& $py examples/swarm_draw.py --scene-json examples/specs/projected_solids.json --output-dir outputs/swarm_01 --cursors 4 --duration 5 --start-delay 1
-```
-
-[观看 SOC 绘制录像](https://github.com/user-attachments/assets/ee5a36a9-d238-44db-8cca-ce4f40893d63) · [光标控制说明](docs/swarm_demo.md) · [Windows DLL 排错](docs/validation.md#pywin32) · [SOC 静态预览](examples/soc_graphical_abstract/preview.png)
 
 ## 安装
 

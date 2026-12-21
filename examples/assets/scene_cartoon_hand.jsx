@@ -1,9 +1,14 @@
 /* Draw a live pen trail, then commit the actual Artwork primitive in its slot. */
-(function(key, sprite, handWidth, handHeight){
+(function(key, sprite, handWidth, handHeight, initial, nib){
     var state=$.global[key], doc=app.activeDocument, board=doc.artboards[0].artboardRect;
     var layer=doc.layers.add(), paint=new ExportOptionsPNG24();
     layer.name='Single pen - live hand';
-    state.releasePen=function(){if(layer){layer.remove();layer=null;app.redraw();}};
+    var inks=[], fixed=[], ink=null;
+    function clearInk(){
+        while(inks.length)inks.pop().remove();
+        ink=null;fixed=[];
+    }
+    state.releasePen=function(){clearInk();if(layer){layer.remove();layer=null;app.redraw();}};
     var hand=layer.placedItems.add();
     hand.file=new File(sprite);hand.name='Cartoon hand';
     hand.width=handWidth;hand.height=handHeight;
@@ -11,50 +16,41 @@
     paint.horizontalScale=paint.verticalScale=Math.min(300,160000/Math.max(board[2]-board[0],board[1]-board[3]));
     function xy(p){return [board[0]+p[0],board[1]-p[1]];}
     function move(p){
-        hand.position=xy([p[0]-handWidth*87/1536,p[1]-handHeight*636/1024]);
+        hand.position=xy([p[0]-handWidth*nib[0],p[1]-handHeight*nib[1]]);
     }
     function capture(path){
         doc.exportFile(new File(path),ExportType.PNG24,paint);
     }
-    state.penGesture=function(mark,stage,preview,fps){
-        var prior=app.coordinateSystem, ink=null, result, i;
+    state.penGesture=function(index, color, width, frames, preview, fps){
+        var prior=app.coordinateSystem, result='continue';
         app.coordinateSystem=CoordinateSystem.DOCUMENTCOORDINATESYSTEM;
         try {
-            var pts=mark.points, first=pts[0], start=new Date().getTime();
-            var fixed=[], rgb=new RGBColor();
-            rgb.red=mark.rgb[0];rgb.green=mark.rgb[1];rgb.blue=mark.rgb[2];
-            for(i=0;i<mark.travel;i++){
-                var t=(i+1)/mark.travel,e=t*t*(3-2*t);
-                move([mark.previous[0]+(first[0]-mark.previous[0])*e,
-                      mark.previous[1]+(first[1]-mark.previous[1])*e-3*Math.sin(Math.PI*t)]);
-                app.redraw();pace(start,i+1,fps);
-            }
-            for(i=0;i<pts.length-1;i++){
-                var corners=mark.corners[i];
-                for(var k=0;k<corners.length;k++)fixed.push(xy(corners[k]));
-                fixed.push(xy(pts[i]));move(pts[i]);
-                if(fixed.length>=2 && mark.trace){
-                    if(!ink){
-                        ink=state.slots[mark.index].pathItems.add();ink.name='Wet ink';
-                        ink.filled=false;ink.stroked=true;ink.strokeColor=rgb;
-                        ink.strokeWidth=mark.width;ink.strokeCap=StrokeCap.ROUNDENDCAP;
+            var start=new Date().getTime(), rgb=new RGBColor();
+            rgb.red=color[0];rgb.green=color[1];rgb.blue=color[2];
+            for(var i=0;i<frames.length;i++){
+                var frame=frames[i];
+                if(frame.phase==='commit'){
+                    clearInk();
+                    result=state.draw([index]);
+                    if(result.indexOf('OK|')!==0)throw Error(result);
+                }else if(frame.phase==='draw'){
+                    if(frame.begin){
+                        fixed=[xy(frame.vertices[0])];
+                        ink=state.slots[index].pathItems.add();inks.push(ink);
+                        ink.name='Wet ink';ink.filled=false;ink.stroked=true;
+                        ink.strokeColor=rgb;ink.strokeWidth=width;
+                        ink.strokeCap=StrokeCap.ROUNDENDCAP;
+                        ink.strokeJoin=StrokeJoin.ROUNDENDJOIN;
                     }
+                    for(var j=1;j<frame.vertices.length;j++)fixed.push(xy(frame.vertices[j]));
                     ink.setEntirePath(fixed);
                 }
-                app.redraw();
-                if(preview && i===Math.floor(pts.length/2))capture(preview);
-                pace(start,mark.travel+i+1,fps);
+                move(frame.tip);app.redraw();
+                if(preview && frame.preview)capture(preview);
+                pace(start,i+1,fps);
             }
-            if(ink){ink.remove();ink=null;}
-            result=state.draw([mark.index]);
-            if(result.indexOf('OK|')!==0)throw Error(result);
-            move(pts[pts.length-1]);
-            layer.visible=false;
-            try {capture(stage);}
-            finally {layer.visible=true;app.redraw();}
             return result;
         } finally {
-            if(ink)ink.remove();
             app.coordinateSystem=prior;
         }
     };
@@ -62,20 +58,21 @@
         var remaining=start+1000*index/fps-new Date().getTime();
         if(remaining>0)$.sleep(Math.round(remaining));
     }
-    state.penFinish=function(fps){
-        var bounds=hand.position.slice(), start=new Date().getTime(), i;
-        for(i=1;i<=8;i++){
-            hand.opacity=100*(1-i/8);
-            hand.position=[bounds[0]+i*handWidth/14,bounds[1]-i*handHeight/21];
-            app.redraw();pace(start,i,fps);
-        }
-        state.releasePen();app.redraw();
+    state.penFinish=function(motion,fps){
+        var start=new Date().getTime(), prior=app.coordinateSystem;
+        app.coordinateSystem=CoordinateSystem.DOCUMENTCOORDINATESYSTEM;
+        try {
+            for(var i=0;i<motion.length;i++){
+                hand.opacity=100*motion[i][2];move(motion[i]);
+                app.redraw();pace(start,i+1,fps);
+            }
+        } finally {app.coordinateSystem=prior;state.releasePen();}
         return 'finished';
     };
     try {
         var prior=app.coordinateSystem;
         app.coordinateSystem=CoordinateSystem.DOCUMENTCOORDINATESYSTEM;
-        move([handWidth/2,board[1]-board[3]-handHeight/2]);
+        move(initial);
         app.coordinateSystem=prior;
         app.redraw();return 'pen ready';
     } catch (error) {

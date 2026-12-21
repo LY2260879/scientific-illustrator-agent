@@ -47,22 +47,19 @@ For bilingual figures choose an installed font with the required glyphs. Specify
 
 Create one editable TextFrame per semantic label. For a label such as `Recycled\nnutrients`, supply the complete string in one field. Keep independent labels separate. Specify paragraph leading and alignment when matching a reference. Confirm that all lines survive save and reopen in one frame, with the original font and placement. For SVG, encode supported lines in one authored `<text>` and keep independent `<text>` elements separate. See [the 3D and text contract](docs/artwork_geometry.md).
 
-## Single cartoon hand（单手执笔）
+## Pen Mode · Experimental / Windows Preview
 
-When asked to show a single hand drawing in Illustrator, run the Artwork scene
-with `examples/draw_scene_with_pen.py`. The native temporary hand follows each
-route on the Illustrator canvas. The pen trail occupies the final object's
-stacking slot until the complete editable object is drawn. The hand layer is
-removed before saving the AI. The MP4 uses actual Illustrator stage exports
-with the same pen motion reproduced between stages. FFmpeg is required.
+Use [Pen Mode](docs/pen_mode.md) for an explicitly requested single-hand Artwork demonstration. Keep standard rendering and [delivery verification](docs/delivery_audit.md) as the default. The pen script has no `--delivery-plan` option.
 
 ```powershell
-python examples/draw_scene_with_pen.py examples/specs/occluded_prism.json --reference examples/specs/occluded_prism_reference.png --output-dir outputs/prism_pen_new --seconds 9
+python examples/draw_scene_with_pen.py examples/specs/occluded_prism.json --reference examples/specs/occluded_prism_reference.png --output-dir outputs/pen --seconds 12 --base-items 1 --live-only
 ```
 
-Deliver `drawing.ai`, `final.png` and `single-pen.mp4`. Inspect the
-`hand-*.png` snapshots exported during the live drawing and the occlusion
-checks in `process.json`.
+- On an interactive Windows desktop, keep the new document in front and the view fixed. `--live-only` displays a separate hand and temporary ink while Illustrator creates the actual objects. Inspect `drawing.ai`, `final.png` and `process.json`.
+- Only when a recording is requested, clear sensitive windows and notifications and replace `--live-only` with `--record-live`. FFmpeg captures the visible viewport into `live-pen.mp4`. Neither live option supports macOS.
+- For a **composited replay**, omit the live flags, `--base-items` and `--hand-scale`. This temporarily places a hand in Illustrator and removes it before saving. FFmpeg assembles `single-pen.mp4` from stage exports and motion data. Label it as a replay.
+
+Preserve sources and permissions, record actual AI contributions and ask the scientist to verify scientific claims and the applicable journal policy. Native objects and demonstrations do not establish authorship or compliance.
 
 ## Draw
 

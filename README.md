@@ -1,4 +1,4 @@
-# Scientific Illustrator Agent
+# <img src="docs/media/monogram.webp" width="48" height="48" align="middle" alt=""> Scientific Illustrator Agent
 
 English · [简体中文](README.zh-CN.md) · [![Release](https://img.shields.io/github/v/release/LY2260879/scientific-illustrator-agent?label=Release&color=256573)](https://github.com/LY2260879/scientific-illustrator-agent/releases/latest) [![Windows offline tests](https://github.com/LY2260879/scientific-illustrator-agent/actions/workflows/windows-offline.yml/badge.svg)](https://github.com/LY2260879/scientific-illustrator-agent/actions/workflows/windows-offline.yml)
 
@@ -64,24 +64,43 @@ In the [water treatment example](#verify-a-saved-figure), the coupling sits abov
 | Assemble instruments or particles | [Vessels](examples/specs/component_water.json) · [Lattices](examples/specs/component_materials.json) | Orthographic cylindrical shells, equal-radius spheres and one cubic per port connection. Regenerate from source to update connections after parameter changes. |
 | Clean up an existing SVG | [Progressive drawing](docs/progressive_svg.md) | Supported vector subset only. Confirmed duplicate edges can be removed from the import copy. Check ambiguous marks manually. |
 
-### Optional multi-cursor demonstration
+### Drawing Modes（绘制模式）
 
-Before running the demo, follow the [installation steps](#installation) to set `$py` in your current PowerShell session.
+Follow the [installation steps](#installation) to set `$py` in PowerShell. Run any example on its own and choose a fresh output path each time. The first two modes also support [macOS](docs/macos.md).
 
-Use an unused output folder. One worker creates native objects in batches, with 2–30 animated cursors. On Windows maximize Illustrator and keep the view fixed. Press Esc to cancel between batches. On Mac, Esc requires presentation focus. On macOS the same command tracks the artboard on the primary screen with Accessibility permission. See [cursor options](docs/macos.md#cursor-presentation) for drag calibration or fixed coordinates.
+#### Standard Mode
+
+For a finished figure, [render an Artwork scene directly](docs/occlusion.md). To show sequential drawing, add shapes in SVG source order. This example adds the background, input box, arrow and result node one at a time. Text stays editable. [Sequential drawing guide](docs/progressive_svg.md)
 
 ```powershell
-& $py examples/swarm_draw.py --scene-json examples/specs/projected_solids.json --output-dir outputs/swarm_01 --cursors 4 --duration 5 --start-delay 1
+& $py examples/progressive_svg.py `
+  --source-svg examples/specs/progressive_demo.svg `
+  --output-dir outputs/sequence_01 --mode progressive `
+  --batch-size 1 --duration 8 --start-delay 1 --live-only
+```
+
+<a name="optional-multi-cursor-demonstration"></a>
+
+#### Multi-Cursor Mode
+
+One worker creates native objects in batches while 2–30 colored cursors show where each batch goes. This example uses four cursors to draw projected solids. On Windows, maximize Illustrator and keep the view fixed. Esc stops between batches and requires presentation focus on Mac. [Mac alignment and permissions](docs/macos.md#cursor-presentation)
+
+```powershell
+& $py examples/swarm_draw.py `
+  --scene-json examples/specs/projected_solids.json `
+  --output-dir outputs/swarm_01 --cursors 4 --duration 5 --start-delay 1
 ```
 
 [Watch the SOC recording](https://github.com/user-attachments/assets/ee5a36a9-d238-44db-8cca-ce4f40893d63) · [Cursor controls](docs/swarm_demo.md) · [Windows DLL help](docs/validation.md#pywin32) · [SOC preview](examples/soc_graphical_abstract/preview.png)
 
-### Pen Mode · Experimental / Windows Preview
+#### Pen Mode · Experimental / Windows Preview
 
-On Windows, a hand traces each contour while Illustrator creates editable objects. The hand and temporary ink stay out of the saved file. This example draws the prism after its background. Keep the canvas still and use a new output folder.
+After the background appears, a hand traces the prism one contour at a time. Illustrator creates editable objects while the hand and temporary ink stay out of the saved file. Keep the canvas still.
 
 ```powershell
-& $py examples/draw_scene_with_pen.py examples/specs/occluded_prism.json --reference examples/specs/occluded_prism_reference.png --output-dir outputs/pen --seconds 12 --base-items 1 --live-only
+& $py examples/draw_scene_with_pen.py examples/specs/occluded_prism.json `
+  --reference examples/specs/occluded_prism_reference.png `
+  --output-dir outputs/pen --seconds 12 --base-items 1 --live-only
 ```
 
 [Pen Mode guide and recording](docs/pen_mode.md) · Tested with Illustrator 2022 on Windows. Live Pen Mode is unavailable on macOS.

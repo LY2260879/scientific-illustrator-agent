@@ -1,0 +1,168 @@
+{
+  "source": "Lidia García-Santos, Javier Fernández-Catalá, Ángel Berenguer-Murcia and Diego Cazorla-Amorós. Exploring Pt-Impregnated CdS/TiO2 Heterostructures for CO2 Photoreduction. Nanomaterials 2024, 14(22), 1809. Figure 1.",
+  "doi": "https://doi.org/10.3390/nano14221809",
+  "license": "https://creativecommons.org/licenses/by/4.0/",
+  "reference": "Figure 1, schematic adaptation (© 2024 the authors)",
+  "verification": "Visual transcription, author review pending. Figure labels do not specify simultaneous flows. Gauge angles, peaks and particle arrangements are schematic.",
+  "bottles": [
+    [
+      "Helium",
+      484,
+      171,
+      136,
+      570,
+      "#F4B20D",
+      "He"
+    ],
+    [
+      "Air",
+      230,
+      204,
+      140,
+      581,
+      "#29995A",
+      "Aire"
+    ],
+    [
+      "Hydrogen",
+      104,
+      275,
+      138,
+      591,
+      "#157FCC",
+      "H₂"
+    ],
+    [
+      "Carbon",
+      355,
+      313,
+      136,
+      588,
+      "#DA263B",
+      "CO₂"
+    ]
+  ],
+  "readings": [
+    "5 mL/min",
+    "30°",
+    "1.5 A",
+    "3.75 V"
+  ],
+  "streams": [
+    [
+      "#C72E32",
+      "He + CO₂"
+    ],
+    [
+      "#AA229F",
+      "He + CO₂ + H₂O"
+    ],
+    [
+      "#1949AF",
+      "He + CH₄"
+    ],
+    [
+      "#347A3B",
+      "H₂ + Air"
+    ]
+  ],
+  "bath": "EtOH + H₂O",
+  "catalyst": "TiO₂ + CdS + Pt",
+  "trace": [
+    [
+      23,
+      93
+    ],
+    [
+      46,
+      94,
+      52,
+      98,
+      55,
+      84
+    ],
+    [
+      58,
+      76,
+      58,
+      42,
+      62,
+      45
+    ],
+    [
+      69,
+      47,
+      69,
+      94,
+      75,
+      94
+    ],
+    [
+      86,
+      94,
+      91,
+      90,
+      104,
+      93
+    ],
+    [
+      115,
+      95,
+      132,
+      92,
+      146,
+      94
+    ],
+    [
+      156,
+      95,
+      150,
+      73,
+      157,
+      76
+    ],
+    [
+      165,
+      78,
+      161,
+      94,
+      172,
+      94
+    ],
+    [
+      180,
+      94,
+      185,
+      94,
+      190,
+      96
+    ]
+  ],
+  "capability_facts": [
+    {
+      "id": "Cylinder",
+      "family": "shell",
+      "projection": "unknown",
+      "section": "circle",
+      "evidence": "Fig. 1 shows curved shoulders and elliptical feet without model dimensions or camera."
+    },
+    {
+      "id": "Catalyst",
+      "family": "spheres",
+      "projection": "unknown",
+      "radii": [
+        37,
+        6,
+        31
+      ],
+      "evidence": "Fig. 1 lens depicts overlapping unequal beads and small grey marks, no spatial scale."
+    },
+    {
+      "id": "Transfer",
+      "family": "connection",
+      "segments": 3,
+      "two_known_surface_ports": false,
+      "evidence": "The reference shows several turns between instrument housings, with concealed runs."
+    }
+  ]
+}

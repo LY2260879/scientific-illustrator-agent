@@ -51,13 +51,18 @@ def capture_stages(client, scene, counts, folder, frames, plan):
             paint.antiAliasing=true;paint.artBoardClipping=true;paint.transparency=false;
             paint.horizontalScale=paint.verticalScale=Math.min(300,160000/Math.max(b[2]-b[0],b[1]-b[3]));
             for(var i=0;i<batch.length;i++){
-                var slot=doc.groupItems.getByName(batch[i][0]);
+                var slot=doc.pageItems.getByName(batch[i][0]);
                 doc.exportFile(new File(batch[i][1]),ExportType.PNG24,paint);
                 slot.hidden=true;
             }
             return 'captured';
         })"""
-        jobs = [[f"SWARM_SLOT{mark['index']:05}", (frames/f'stage-{i:02}.png').as_posix()]
+        def native_root(mark):
+            item=scene['items'][mark['index']]
+            if item['kind']=='arrow' and item.get('dash') and counts['arrow_backends'][item['id']]=='geometric_arrows':
+                return 'SCI_ARROW_'+item['id']
+            return ('SCI_TEXT_' if item['kind']=='text' else 'SCI_PATH_')+item['id']
+        jobs = [[native_root(mark), (frames/f'stage-{i:02}.png').as_posix()]
                 for i, mark in enumerate(plan, 1)]
         jobs.reverse()
         for i in range(0, len(jobs), 12):
@@ -119,7 +124,7 @@ def make_replay(scene, folder, ffmpeg, frames, plan, width):
                     base.close()
                     with Image.open(frames/f'stage-{done:02}.png') as stage:
                         base = stage.convert('RGB')
-                elif frame['phase'] == 'draw':
+                elif mark['width'] and frame['phase'] == 'draw':
                     ImageDraw.Draw(base).line([pixel(p) for p in frame['vertices']], fill=tuple(mark['rgb']),
                                               width=max(1,round(mark['width']*sx)),joint='curve')
                 write_frame(base,frame['tip'])
@@ -198,14 +203,15 @@ def draw(scene, folder, seconds, reference=None, *, live_only=False, record_live
             client.create_document(scene['width'],scene['height'])
             client.lock_active_document()
             try:
-                initialize_scene(client,scene,key)
+                initialize_scene(client,scene,key,fresh=True,locked=True)
                 if live:
                     info = run_live(client, scene, plan, symbol, SPRITE, width, ffmpeg,
                                     folder/'live-pen.mp4' if record_live else None, order[:base_items],
                                     dpi_request=dpi_request)
                 else:
                     info = document_hand(client, key, symbol, plan, scene, folder, width)
-                client.execute_jsx(symbol+'.releaseArrows(); "released";')
+                from swarm_primitives import finish_scene
+                finish_scene(client,key)
                 counts=verify_scene(client,scene)
                 client.save_document(folder/'drawing.ai')
                 export_png(client,folder/'final.png',scale=200)

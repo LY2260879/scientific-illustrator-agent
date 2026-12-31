@@ -1,4 +1,4 @@
-"""Render structured native Artwork scenes without a presentation overlay."""
+"""Render structured Illustrator or SVG Artwork scenes without a presentation overlay."""
 import argparse
 import json
 import logging
@@ -9,13 +9,38 @@ import uuid
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'src'))
 
+from renderer.delivery_evidence import read_json
+from renderer.backend import add_backend, select_backend
+
+
+# Dispatch before loading native dependencies, including the JSX templates.
+if __name__=='__main__':
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('scene',type=Path)
+    add_backend(parser)
+    parser.add_argument('--output',type=Path)
+    parser.add_argument('--reference',type=Path,help='Registered reference image for scene reference_probes')
+    parser.add_argument('--validate-only',action='store_true')
+    parser.add_argument('--delivery-plan',type=Path,help='Verify the saved AI and write delivery-audit.json')
+    parser.add_argument('--preview-scale',type=int,default=None,help='PNG export percentage (1..400)')
+    args=parser.parse_args()
+    source_scene=read_json(args.scene)
+    if select_backend(parser, args) == 'svg':
+        if args.reference or args.preview_scale is not None:
+            parser.error('PNG scale and reference probes require Illustrator. Use the SVG comparison tool for previews.')
+        from renderer.svg_renderer import render_artwork_svg
+        if not args.validate_only and not args.output:
+            parser.error('Provide --output FILE.svg for rendering')
+        print(json.dumps(render_artwork_svg(source_scene, None if args.validate_only else args.output)))
+        raise SystemExit(0)
+
 from illustrator.com_client import jsx_literal
 from illustrator.guarded_client import GuardedIllustratorClient as IllustratorClient
 from artwork_execution import execution_bindings, prepare_artwork
 from artwork_recovery import save_artwork
 from swarm_primitives import initialize_scene, draw_primitive_wave, text_recovery_events, verify_scene
 from renderer.delivery_audit import verify_delivery
-from renderer.delivery_evidence import file_hash, read_json
+from renderer.delivery_evidence import file_hash
 
 
 def render_artwork(scene, output, reference=None, *, delivery_plan=None, close_after_render=False, preview_scale=100):
@@ -37,10 +62,11 @@ def render_artwork(scene, output, reference=None, *, delivery_plan=None, close_a
         if delivery_plan:
             client.lock_active_document()
         try:
-            initialize_scene(client,scene,key)
+            initialize_scene(client,scene,key,fresh=True,locked=bool(delivery_plan))
             warning = draw_primitive_wave(client,scene,key,list(range(len(items))),len(items),
                                           sum(item['kind']=='text' for item in items))
-            client.execute_jsx('$.global['+jsx_literal(key)+'].releaseArrows(); "released";')
+            from swarm_primitives import finish_scene
+            finish_scene(client,key)
             counts=verify_scene(client,scene)
             events = text_recovery_events(client,key)
             recovered = save_artwork(client,output,preview,scene,counts,scale=preview_scale,
@@ -49,7 +75,7 @@ def render_artwork(scene, output, reference=None, *, delivery_plan=None, close_a
             saved = True
         except (RuntimeError,OSError,ValueError) as failure:
             if delivery_plan:
-                if client.available and getattr(failure,'code',None)=='ILLUSTRATOR_PARM':
+                if client.available and getattr(failure,'code',None)=='ILLUSTRATOR_PARM' and not str(failure).startswith('PALETTE|'):
                     try:
                         events = text_recovery_events(client,key)
                     except (RuntimeError,OSError,ValueError):
@@ -101,16 +127,7 @@ def render_artwork(scene, output, reference=None, *, delivery_plan=None, close_a
     return result
 
 
-if __name__=='__main__':
-    parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('scene',type=Path)
-    parser.add_argument('--output',type=Path)
-    parser.add_argument('--reference',type=Path,help='Registered reference image for scene reference_probes')
-    parser.add_argument('--validate-only',action='store_true')
-    parser.add_argument('--delivery-plan',type=Path,help='Verify the saved AI and write delivery-audit.json')
-    parser.add_argument('--preview-scale',type=int,default=100,help='PNG export percentage (1..400)')
-    args=parser.parse_args()
-    source_scene=read_json(args.scene)
+if __name__ == '__main__':
     if args.validate_only:
         prepared=prepare_artwork(source_scene,args.delivery_plan)
         scene=prepared.scene
@@ -122,7 +139,7 @@ if __name__=='__main__':
         parser.error('Provide --output for rendering')
     else:
         result = render_artwork(source_scene,args.output,args.reference,delivery_plan=args.delivery_plan,
-                                preview_scale=args.preview_scale)
+                                preview_scale=100 if args.preview_scale is None else args.preview_scale)
         status = result.pop('delivery_status', None)
         issues = result.pop('delivery_issues', [])
         print(json.dumps(result,ensure_ascii=False))

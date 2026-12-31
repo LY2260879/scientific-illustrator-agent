@@ -7,18 +7,12 @@ function renderArtwork(scene) {
         c.red = parseInt(hex.substr(1,2),16); c.green = parseInt(hex.substr(3,2),16); c.blue = parseInt(hex.substr(5,2),16);
         return c;
     }
-    function gradientFill(spec, id, item, board) {
-        var gradient = doc.gradients.add();
-        var linearName = 'SCI_GRADIENT_' + id;
-        // ExtendScript can mis-evaluate nested ternaries; the limit is 31 characters.
-        if (spec.type === 'radial') {
-            gradient.name = 'SCI_RADIAL_' + doc.gradients.length;
-            gradient.type = GradientType.RADIAL;
-        } else {
-            gradient.name = linearName.length <= 31 ? linearName : 'SCI_LINEAR_' + doc.gradients.length;
-            gradient.type = GradientType.LINEAR;
-        }
-        while (gradient.gradientStops.length < spec.stops.length) gradient.gradientStops.add();
+    function setStops(gradient, spec, radial) {
+        if (radial) gradient.type = GradientType.RADIAL;
+        else gradient.type = GradientType.LINEAR;
+        var missing = spec.stops.length - gradient.gradientStops.length;
+        for (var n=0;n<missing;n++) gradient.gradientStops.add();
+        if (gradient.gradientStops.length !== spec.stops.length) throw Error("Gradient stop count mismatch");
         for (var i = 0; i < spec.stops.length; i++) {
             var input = spec.stops[i], stop = gradient.gradientStops[i];
             stop.rampPoint = input.offset;
@@ -26,6 +20,66 @@ function renderArtwork(scene) {
             stop.opacity = input.opacity === undefined ? 100 : input.opacity;
             stop.midPoint = 50;
         }
+    }
+    function gradientFill(spec, id, item, board) {
+        // Swatches may be shared within this document. Each path still owns its transform.
+        var cache = scene.session_key ? $.global[scene.session_key].swatches : null;
+        var token = spec.type || 'linear';
+        for (var k=0;k<spec.stops.length;k++){
+            var s=spec.stops[k];
+            token += '|'+s.offset+':'+s.color+':'+(s.opacity===undefined?100:s.opacity);
+        }
+        if (spec.independent) token += '|object:' + id;
+        var gradient = cache && cache[token];
+        if (gradient) {
+            if (item) applyGradient(gradient, spec, item, board);
+            return;
+        }
+        // A failing add or paint can have side effects. Never replay either operation.
+        var attempt = 0, failures = [], step = 'add', cleanup = 'no handle';
+        try {
+            gradient = doc.gradients.add();
+            var radial = spec.type === 'radial';
+            if (!cache) {
+                step = 'name';
+                var label = 'SCI_GRADIENT_' + id;
+                if (radial) label = 'SCI_RADIAL_' + doc.gradients.length;
+                else if (label.length > 31) label = 'SCI_LINEAR_' + doc.gradients.length;
+                gradient.name = label;
+            }
+            step = 'setStops';
+            for (attempt=1; attempt<=3; attempt++) {
+                try {
+                    // Reconcile a partially populated, still private swatch in place.
+                    setStops(gradient, spec, radial);
+                    break;
+                } catch (err) {
+                    if (attempt===3 || !/1346458189|\bPARM\b/i.test(String(err)) ||
+                        !app.documents.length || app.activeDocument!==doc) throw err;
+                    failures.push('try '+attempt+' line '+err.line+': '+String(err));
+                    $.gc();
+                    app.redraw();
+                    $.sleep(30*attempt);
+                    if (!app.documents.length || app.activeDocument!==doc) throw Error('Document changed');
+                }
+            }
+            step = 'paint';
+            if (item) applyGradient(gradient, spec, item, board);
+            if (cache) cache[token] = gradient;
+            if (failures.length) warnings.push('Recovered new swatch '+id+' attempt '+attempt+': '+failures.join('; '));
+        } catch (failure) {
+            try {
+                if (gradient && app.documents.length && app.activeDocument===doc) {
+                    if (step==='paint') item.filled=false;
+                    gradient.remove();
+                    cleanup='removed';
+                } else if (gradient) cleanup='inactive document';
+            } catch (removeError) { cleanup='failed: '+String(removeError); }
+            throw Error('Gradient setup '+id+' '+step+' attempt '+attempt+' line '+failure.line+
+                ': '+String(failure)+'; cleanup='+cleanup+'; prior='+failures.join('; '));
+        }
+    }
+    function applyGradient(gradient, spec, item, board) {
         var paint = new GradientColor();
         paint.gradient = gradient;
         item.fillColor = paint;
@@ -51,7 +105,7 @@ function renderArtwork(scene) {
         frame.name = "SCI_TEXT_"+o.id;
         if (frame.parent !== parent) frame.move(parent,ElementPlacement.PLACEATBEGINNING);
         frame.contents = nativeTextContents(o.text);
-        app.redraw();
+        if(!scene.defer_redraw || strictFont) app.redraw();
         stage = "first font size";
         frame.textRange.characterAttributes.size = o.size;
         stage = "font selection "+o.font;
@@ -63,18 +117,28 @@ function renderArtwork(scene) {
         applyNativeParagraphLayout(frame,o.leading,o.paragraph_align);
         stage = "run styling";
         for (var r = 0; o.runs && r < o.runs.length; r++) {
-            var run = o.runs[r];
+            var run = o.runs[r], face = null;
+            if (run.font) {
+                try { face = app.textFonts.getByName(run.font); }
+                catch (lookup) {
+                    if (/1346458189|\bPARM\b/i.test(String(lookup))) throw lookup;
+                    warnings.push("Run font fallback: "+o.id+" at "+run.start+" "+run.font+" ("+lookup+")");
+                }
+            }
             for (var c = run.start; c < run.start + run.length; c++) {
+                if (face) frame.characters[c].characterAttributes.textFont = face;
                 if (run.color) frame.characters[c].characterAttributes.fillColor = color(run.color);
                 if (run.size) frame.characters[c].characterAttributes.size = run.size;
-                if (run.shift) frame.characters[c].characterAttributes.baselineShift = run.shift;
+                if (run.shift !== undefined) frame.characters[c].characterAttributes.baselineShift = run.shift;
             }
         }
         stage = "text layout";
         if (o.rotation) frame.rotate(o.rotation);
         if (!scene.defer_redraw) app.redraw();
         var width = frame.width, height = frame.height;
-        frame.left = board[0] + o.x + (o.align === "left" ? 0 : (o.width - width) / 2);
+        var fraction = o.block_align;
+        if (fraction === undefined) fraction = o.align === "left" ? 0 : (o.align === "right" ? 1 : .5);
+        frame.left = board[0] + o.x + fraction * (o.width - width);
         frame.top = board[1] - o.y - (o.height - height) / 2;
         verifyNativeTextFrame(frame,o.text);
         if (!fontApplied) warnings.push("Font fallback: "+o.font);
@@ -112,6 +176,15 @@ function renderArtwork(scene) {
     }
     try {
         app.coordinateSystem = CoordinateSystem.DOCUMENTCOORDINATESYSTEM;
+        // Reserve only native colors. No layers, paths, labels or artwork are created here.
+        if (scene.palette_only) {
+            for (var pi=0; pi<scene.items.length; pi++) {
+                var sample=scene.items[pi];
+                current=sample.id;
+                if (sample.gradient) gradientFill(sample.gradient, current, null, null);
+            }
+            return "OK|"+warnings.join("; ");
+        }
         var b = doc.artboards[0].artboardRect;
         function xy(p) { return [b[0] + p[0], b[1] - p[1]]; }
         function setPath(item, spec, closed) {
@@ -127,11 +200,13 @@ function renderArtwork(scene) {
         }
         for (var i = 0; i < scene.items.length; i++) {
             var o = scene.items[i]; current = o.id; stage = "";
+            var parent;
+            if (!scene.session_key) {
             if (!layers[o.layer]) {
                 try { layers[o.layer] = doc.layers.getByName(o.layer); }
                 catch (missingLayer) { layers[o.layer] = doc.layers.add(); layers[o.layer].name = o.layer; }
             }
-            var parent = layers[o.layer];
+            parent = layers[o.layer];
             if (o.group) {
                 var key = o.layer + "/" + o.group;
                 if (!groups[key]) {
@@ -140,7 +215,7 @@ function renderArtwork(scene) {
                 }
                 parent = groups[key];
             }
-            if (scene.session_key) {
+            } else {
                 parent = $.global[scene.session_key].slots[o.swarm_index];
                 if (parent.pageItems.length) throw new Error('Primitive already drawn: ' + o.id);
             }

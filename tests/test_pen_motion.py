@@ -12,6 +12,7 @@ from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT/'examples'), str(ROOT/'src')]
+from christmas_tree import build_tree
 from draw_scene_with_pen import SPRITE, draw, make_replay, replay_canvas
 from layout.occlusion import compile_spatial
 from pen_motion import FPS, NIB, gesture_frames, pen_plan, _outline
@@ -155,6 +156,27 @@ def test_live_ink_is_antialiased_and_stops_at_lift():
     assert before == ink.tobytes()
     extend_ink(ink, [(92, 7), (150, 13)], color, 3)
     assert ink.getpixel((79, 49)) == (0, 0, 0, 0)
+
+
+def test_tree_all_frames_continuous_even_under_short_budget():
+    tree = build_tree()
+    validate_scene(tree)
+    assert len({item['layer'] for item in tree['items']}) == 6
+    assert len({item['id'] for item in tree['items']}) == 243
+    plan = pen_plan(tree, 3, 232)
+    tip = plan[0]['previous']
+    diagonal = math.hypot(tree['width'], tree['height'])
+    for mark in plan:
+        assert mark['previous'] == tip
+        frames = list(gesture_frames(mark))
+        assert frames[-1]['phase'] == 'commit'
+        for frame in frames:
+            if frame['phase'] == 'lift':
+                assert math.dist(frame['tip'], tip) <= .055*diagonal
+            else:
+                assert frame['vertices'][0] == tip
+                assert math.dist(frame['tip'], tip) <= .04*diagonal
+            tip = frame['tip']
 
 
 def test_dense_scene_all_frames_continuous_even_under_short_budget():

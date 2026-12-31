@@ -7,16 +7,27 @@ import re
 
 PLAN_VERSION = 1
 STRATEGIES = {'primitive', 'composite', 'procedural', 'controlled_contour', 'native_text'}
-GEOMETRIES = {'rect', 'ellipse', 'arrow', 'curve', 'polygon', 'solid', 'organic', 'particles', 'mesh', 'text',
+GEOMETRIES = {'assembly', 'rect', 'ellipse', 'arrow', 'curve', 'polyline', 'ring', 'polygon', 'solid', 'organic', 'particles', 'mesh', 'text',
               'unknown', 'cylinder_shell', 'sphere_array'}
-REGULAR = {'rect', 'ellipse', 'arrow', 'curve', 'solid', 'text', 'cylinder_shell', 'sphere_array'}
+REGULAR = {'polyline', 'ring', 'rect', 'ellipse', 'arrow', 'curve', 'solid', 'text', 'cylinder_shell', 'sphere_array'}
 ENTRIES = {'artwork', 'figure_spec', 'svg', 'jsx', 'custom_python'}
 
 # Only implemented capabilities are listed. The gate reports execution separately
 # from selection, and never derives an execution claim from the plan alone.
+INTENTS = ('strict_reconstruction', 'scientific_redraw', 'original_illustration')
+
 CAPABILITIES = {
+    'lab_instruments': {
+        'geometries': [], 'entries': ['artwork'], 'implementation': 'src/layout/lab.py',
+        'conditions': 'Authored instrument elevations, screen ports and projected molecule motifs',
+        'dependencies': ['native_primitives', 'native_text', 'native_gradients'],
+    },
+    'native_clipping': {
+        'geometries': [], 'entries': ['artwork'], 'implementation': 'examples/swarm_primitives.py',
+        'conditions': 'One closed clipping path per semantic group', 'dependencies': ['native_primitives'],
+    },
     'native_primitives': {
-        'geometries': ['rect', 'ellipse', 'polygon', 'curve'], 'entries': ['artwork', 'figure_spec'],
+        'geometries': ['assembly', 'rect', 'ellipse', 'polygon', 'curve', 'polyline', 'ring'], 'entries': ['artwork', 'figure_spec'],
         'implementation': 'examples/swarm_primitives.py; src/illustrator/jsx/artwork.jsx; src/illustrator/jsx/render_scene.jsx',
         'conditions': 'Known anchors, curve handles, or supported analytic primitives', 'dependencies': ['Illustrator COM'],
     },
@@ -88,6 +99,11 @@ def _words(value, field):
     return value.strip()
 
 
+def label_line_breaks(text):
+    """Compare source and native labels without hiding whitespace or unit changes."""
+    return text.replace('\r\n', '\n').replace('\r', '\n') if isinstance(text, str) else text
+
+
 @dataclass(frozen=True)
 class Part:
     entity_id: str
@@ -112,13 +128,17 @@ class Part:
 class DeliveryPlan:
     entry: str
     parts: tuple[Part, ...]
+    intent: str | None = None
+    assembly_probes: tuple[tuple[str, tuple[str, ...]], ...] = ()
 
     @classmethod
     def parse(cls, raw):
         if not isinstance(raw, dict) or type(raw.get('version')) is not int or raw['version'] != PLAN_VERSION:
             raise ValueError(f'Delivery plan version must be {PLAN_VERSION}')
-        if set(raw) != {'version', 'entry', 'parts'}:
-            raise ValueError('Delivery plan requires exactly version, entry and parts')
+        if set(raw) - {'intent', 'assembly_probes'} != {'version', 'entry', 'parts'}:
+            raise ValueError('Delivery plan requires version, entry, parts and optional intent or assembly_probes')
+        if 'intent' in raw and raw['intent'] not in INTENTS:
+            raise ValueError('Unknown drawing intent')
         entry = raw['entry']
         if not isinstance(entry, str) or entry not in ENTRIES:
             raise ValueError(f'Unknown delivery entry: {entry}')
@@ -144,7 +164,16 @@ class DeliveryPlan:
 
         for key in graph:
             visit(key)
-        return cls(entry, parts)
+        assemblies = raw.get('assembly_probes', {})
+        entities = {p.entity_id for p in parts}
+        if not isinstance(assemblies, dict):
+            raise ValueError('Expected an assembly_probes mapping')
+        for entity, ops in assemblies.items():
+            if (entity not in entities or not isinstance(ops, list) or not ops
+                    or any(op not in ('move', 'scale') for op in ops) or len(set(ops)) != len(ops)):
+                raise ValueError(f'Invalid assembly probe: {entity}')
+        return cls(entry, parts, raw.get('intent'),
+                   tuple((entity, tuple(ops)) for entity, ops in assemblies.items()))
 
     @staticmethod
     def _part(row):

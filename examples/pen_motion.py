@@ -139,7 +139,7 @@ def pen_plan(scene, seconds, hand_width, fps=FPS, base_items=0):
         if not item.get('stroke') and item.get('gradient'):
             color = item['gradient']['stops'][len(item['gradient']['stops'])//2]['color']
         mark = dict(index=index, previous=previous, strokes=[],
-                    width=item.get('stroke_width') or 1.6, rgb=list(bytes.fromhex(color[1:])))
+                    width=0 if item.get('clipping') else item.get('stroke_width') or 1.6, rgb=list(bytes.fromhex(color[1:])))
         marks.append(mark)
         parts = [item]
         if 'hole' in item:

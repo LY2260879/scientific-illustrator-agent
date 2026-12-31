@@ -1,5 +1,6 @@
 """Map Illustrator document coordinates to its native canvas without screenshots."""
 import math
+import time
 
 
 def map_artboard(artboard, view, viewport):
@@ -32,6 +33,19 @@ def view_geometry(client):
 
 def align_artboard(client, hwnd):
     import win32gui
+    import win32api
+    # IsWindowVisible alone accepts minimized windows at the Win32 parking
+    # coordinates. Restore before sampling the COM view or its child viewport.
+    if win32gui.IsIconic(hwnd):
+        import win32con
+        win32gui.ShowWindow(hwnd, win32con.SW_RESTORE)
+        for _ in range(20):
+            time.sleep(.05)
+            if not win32gui.IsIconic(hwnd):
+                break
+        if win32gui.IsIconic(hwnd):
+            raise RuntimeError('Restore Illustrator before calibrating the swarm')
+        client.execute_jsx('app.redraw(); "ready";')
     artboard, view, expected_width, expected_height = view_geometry(client)
     candidates = []
 
@@ -52,4 +66,12 @@ def align_artboard(client, hwnd):
     error, viewport = min(candidates)
     if error > .08:
         raise RuntimeError('Illustrator canvas geometry differs from its view. Use --manual-align.')
-    return map_artboard(artboard, view, viewport)
+    rectangle = map_artboard(artboard, view, viewport)
+    x, y, w, h = rectangle
+    monitors = win32api.EnumDisplayMonitors()
+    if win32gui.IsIconic(hwnd) or not any(
+        max(x, left) < min(x+w, right) and max(y, top) < min(y+h, bottom)
+        for _, _, (left, top, right, bottom) in monitors
+    ):
+        raise RuntimeError('Illustrator artboard is off screen. Restore the view before drawing.')
+    return rectangle

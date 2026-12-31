@@ -15,6 +15,10 @@
 
 新增入口将 SVG 图形或基础图元场景按空间位置分给 2–30 个彩色演示光标。每轮光标同时移动，随后提交这一轮的真实 Illustrator 矢量对象。基础图元模式中，光标沿对应元素的线条或轮廓移动，直接创建原生路径和文字。最终遮挡顺序由预先建立的空分组保留。
 
+Artwork 按估计路径开销划分空间区域，按区内顺序批量提交。一个光标在同一波可以沿多条轨迹抬笔移动。空槽控制遮挡顺序，结束后移出子对象并清除空槽，再应用原生裁切。光标数量不等同于并行写入线程数。
+
+`--duration` 只指定动画预算。查看 `process.json` 中的 `animation_wait_seconds`、`batch_commit_seconds`、`cleanup_seconds`、`actual_construction_seconds` 与 `total_seconds`，它们有包含关系，不能相加。前台可见帧和访问的索引见 `overlay_samples`。日志记录父进程测得的调用耗时。见[十二光标实例](lab_components.md)。
+
 ## 开始展示
 
 Mac 请看[光标演示、自动跟随和手动对齐](macos.md#cursor-presentation)。下面的窗口自动定位和 PowerShell 命令适用于 Windows。

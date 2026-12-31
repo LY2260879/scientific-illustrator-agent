@@ -7,10 +7,11 @@ from pathlib import Path
 
 from layout.capability_preflight import check_applicability
 from layout.component_geometry import project_components
-from layout.occlusion import compile_spatial
-from models.delivery_plan import DeliveryPlan
+from layout.occlusion import compile_spatial, group_path
+from models.delivery_plan import DeliveryPlan, label_line_breaks
 from renderer.delivery_evidence import file_hash, read_json
-from swarm_primitives import TEMPLATE, validate_scene
+from layout.artwork import validate_scene
+from swarm_primitives import TEMPLATE
 
 
 def json_hash(data):
@@ -40,7 +41,17 @@ class PreparedArtwork:
                     jsx_sha256=self.jsx_sha256,submitted=list(submitted))
 
     def source_evidence(self):
-        return dict(source_sha256=self.source_sha256, compiled_sha256=self.compiled_sha256,
+        extra = {}
+        for item in self.scene['items']:
+            prefix='SCI_TEXT_' if item['kind']=='text' else 'SCI_PATH_'
+            checks={}
+            if item.get('runs'): checks['runs']=item['runs']
+            if item.get('clipping'): checks['clipping']=True
+            if item.get('group_path'): checks['groups']=item['group_path']
+            if item.get('port_refs'):
+                checks.update(port_refs=item['port_refs'], anchors=item['points'],handles=item.get('handles'))
+            if checks: extra[prefix+item['id']]=checks
+        return dict(**({'native_features':extra} if extra else {}),source_sha256=self.source_sha256, compiled_sha256=self.compiled_sha256,
                     plan_sha256=self.plan_sha256, object_count=len(self.scene['items']),
                     solids=list(self.solids), components=self.manifest, connections=self.connection_summary(),
                     fonts={'SCI_TEXT_'+item['id']:item['font'] for item in self.scene['items']
@@ -84,7 +95,7 @@ def _plan_occlusions(source, compiled, manifest, plan):
     for item in compiled['items']:
         ident = item['id']
         name = ('SCI_TEXT_' if item['kind']=='text' else 'SCI_PATH_')+ident
-        owners[ident] = selectors.get(name) or selectors.get('SCI_GROUP_'+str(item.get('group')))
+        owners[ident] = selectors.get(name) or next((selectors['SCI_GROUP_'+g] for g in reversed(group_path(item)) if 'SCI_GROUP_'+g in selectors),None)
     aliases = {ident:entry['parts'] for ident,entry in manifest.items()}
     for solid in source.get('solids', []):
         aliases[solid['id']] = [item['id'] for item in compiled['items'] if item.get('group')=='Solid_'+solid['id']]
@@ -101,10 +112,31 @@ def _plan_occlusions(source, compiled, manifest, plan):
     return findings
 
 
+def _check_protected_labels(compiled, plan):
+    """Reject contradictions before either native Artwork entry opens Illustrator."""
+    labels = {}
+    for item in compiled['items']:
+        if item['kind'] == 'text':
+            name = 'SCI_TEXT_' + item['id']
+            selectors = {name}
+            selectors.update('SCI_GROUP_' + g for g in group_path(item))
+            labels[name] = (item['text'], selectors)
+    for part in plan.parts:
+        for feature in part.protected_features:
+            if 'text' not in feature:
+                continue
+            name = feature['native_name']
+            if name not in labels or labels[name][1].isdisjoint(part.native_names):
+                raise ValueError(f'PROTECTED_FEATURE_UNRESOLVED: {part.key} / {name}')
+            if label_line_breaks(labels[name][0]) != label_line_breaks(feature['text']):
+                raise ValueError(f'PROTECTED_TEXT_CHANGED: {part.key} / {name}')
+
+
 def prepare_artwork(source, delivery_plan=None):
     lowered, manifest = project_components(source)
     compiled = compile_spatial(lowered)
-    validate_scene(compiled)
+    plan = DeliveryPlan.parse(read_json(Path(delivery_plan))) if delivery_plan else None
+    validate_scene(compiled, plan=plan)
     for item in manifest.values():
         item['native_group'] = 'SCI_GROUP_'+item['group']
         item['native_parts'] = ['SCI_PATH_'+leaf for leaf in item['parts']]
@@ -112,9 +144,11 @@ def prepare_artwork(source, delivery_plan=None):
     digest = None
     if delivery_plan:
         raw = Path(delivery_plan).read_bytes()
-        plan = DeliveryPlan.parse(read_json(Path(delivery_plan)))
+        if plan.intent and source.get('intent',plan.intent) != plan.intent:
+            raise ValueError('Artwork and plan drawing intent disagree')
         if plan.entry!='artwork':
             raise ValueError('Artwork requires an artwork delivery plan')
+        _check_protected_labels(compiled, plan)
         digest = sha256(raw).hexdigest()
         applicability = check_applicability(source)
         applicability['issues'] += _plan_occlusions(source, compiled, manifest, plan)
@@ -131,6 +165,8 @@ def execution_bindings(scene, counts, solids, manifest, connections=()):
         capability = ('native_text' if kind=='text' else counts['arrow_backends'][item['id']]
                       if kind=='arrow' else 'native_primitives')
         bindings[name] = [capability]
+        if item.get('clipping'):
+            bindings[name].append('native_clipping')
         if item.get('gradient'):
             bindings[name].append('native_gradients')
     for relation in scene.get('occlusions', []):

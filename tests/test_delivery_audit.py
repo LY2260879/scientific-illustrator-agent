@@ -193,7 +193,7 @@ class DeliveryOffline(unittest.TestCase):
             data=native(shape('target',0,ARROW))
             with patch('renderer.delivery_audit.DesktopProbe') as probe:
                 probe.return_value.run.return_value=data
-                probe.return_value.observations.side_effect=lambda requests:[good_probe(r) for r in requests]
+                probe.return_value.observations.side_effect=lambda requests, **context:[good_probe(r) for r in requests]
                 self.assertEqual(verify_delivery(ai,spec)['status'],PASSED)
             check_receipt(ai,spec)
             original=audit.read_bytes()

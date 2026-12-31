@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'src'))
 from illustrator.com_client import jsx_literal, save_ai
 from illustrator.guarded_client import GuardedIllustratorClient as IllustratorClient
-from progressive_svg import export_png, position_svg_copy, prepare_svg, verify_svg_geometry
+from progressive_svg import export_png, prepare_svg, verify_svg_geometry
 from svg_label_blocks import combine_prepared_labels
 from artwork_execution import prepare_artwork
 from artwork_recovery import save_artwork
@@ -108,7 +108,9 @@ class SVGRevealDocument:
 def create_slots(client, count):
     # Empty containers establish SVG stacking before any spatial wave is drawn.
     client.execute_jsx('''(function(count){
-        var d=app.activeDocument, l=d.layers.add(); l.name='SCI_SWARM';
+        var d=app.activeDocument, l=d.layers.length===1 && !d.layers[0].pageItems.length &&
+            !d.layers[0].layers.length ? d.layers[0] : d.layers.add();
+        l.name='SCI_SWARM';
         for(var i=0;i<count;i++){
             var slot=l.groupItems.add(); slot.name='SWARM_SLOT'+('00000'+i).slice(-5);
         }
@@ -126,15 +128,19 @@ def copy_wave(client, key, jobs):
             var slot=l.groupItems.getByName('SWARM_SLOT'+num);
             if(slot.pageItems.length) throw new Error('Wave was already applied');
             var source=s.groupItems.getByName('SCIUNIT'+num);
-            var x=source.left-sb[0], y=source.top-sb[1];
+            // left/top can include stroke extents while position uses path bounds.
+            // Translate only the difference between like geometric anchors.
+            var before=source.geometricBounds;
             var added=source.duplicate(l,ElementPlacement.PLACEATBEGINNING);
             added.move(slot,ElementPlacement.PLACEATBEGINNING);
-            POSITION_COPY
+            var after=added.geometricBounds;
+            var dx=(before[0]-sb[0])-(after[0]-db[0]), dy=(before[1]-sb[1])-(after[1]-db[1]);
+            if(Math.abs(dx)>.0001 || Math.abs(dy)>.0001)added.translate(dx,dy);
         }
         d.activate(); app.redraw();
         if(d.rasterItems.length || d.placedItems.length) throw new Error('Raster output');
         return d.pathItems.length+'|'+d.textFrames.length;
-    })(DATA);'''.replace('POSITION_COPY', position_svg_copy('source')).replace('DATA', jsx_literal(payload)))
+    })(DATA);'''.replace('DATA', jsx_literal(payload)))
     return tuple(map(int, result.split('|')))
 
 
@@ -163,6 +169,8 @@ def _clear_mac_rectangle_handles(client, key, scene, indices):
 
 
 def illustrator_window():
+    # Load the selected interpreter's pywin32 runtime before the native GUI extension.
+    import pywintypes  # noqa: F401
     import win32gui
     windows = []
     def visit(hwnd, unused):
@@ -174,44 +182,89 @@ def illustrator_window():
     return windows[0]
 
 
+def finish_svg_copy(client, count):
+    """Release only the exact one-unit wrappers owned by this copy run, in place."""
+    result = client.execute_jsx("""(function(count){
+        var l=app.activeDocument.layers.getByName('SCI_SWARM');
+        for(var i=0;i<count;i++){
+            var num=('00000'+i).slice(-5), slot=l.groupItems.getByName('SWARM_SLOT'+num);
+            if(slot.parent!==l || slot.pageItems.length!==1 || slot.pageItems[0].name!=='SCIUNIT'+num)
+                throw Error('Unexpected SVG slot '+num);
+            slot.pageItems[0].move(slot,ElementPlacement.PLACEBEFORE);
+            if(slot.pageItems.length)throw Error('SVG slot release failed '+num);
+            slot.remove();
+        }
+        return 'released:'+count;
+    })(COUNT);""".replace('COUNT', str(count)))
+    if result != f'released:{count}':
+        raise RuntimeError('SVG slot cleanup incomplete')
+
+
 def verify_svg_copy(client, key, units):
     """Compare the actual copied groups in the active artboard to the imported source."""
-    code = """(function(key,units){
+    code = """(function(key,start,end){
         var from=$.global[key], to=app.activeDocument, a=from.artboards[0].artboardRect,
             b=to.artboards[0].artboardRect;
-        function same(a,b) { if(Math.abs(a-b)>.02)throw Error('SVG copy coordinate drift'); }
+        function same(a,b) { if(Math.abs(a-b)>.02)throw Error('SVG copy coordinate drift '+(name||'artboard')+' '+a+' vs '+b); }
         function coordinate(x,y) { same(x[0]-a[0],y[0]-b[0]); same(x[1]-a[1],y[1]-b[1]); }
-        function walk(x,y) {
-            if(x.typename!==y.typename || x.name!==y.name || x.hidden!==y.hidden)
-                throw Error('SVG copy identity or visibility changed');
-            var p=x.geometricBounds,q=y.geometricBounds;
-            coordinate([p[0],p[1]],[q[0],q[1]]);
-            coordinate([p[2],p[3]],[q[2],q[3]]);
-            if(x.typename==='GroupItem'||x.typename==='CompoundPathItem') {
-                var m=x.typename==='GroupItem'?'pageItems':'pathItems';
-                if(x[m].length!==y[m].length)throw Error('SVG copy hierarchy changed');
-                for(var j=0;j<x[m].length;j++)walk(x[m][j],y[m][j]);
+        // Reading alternating document proxies per anchor repeatedly switches
+        // Illustrator's active context. Materialize the same checks one document at a time.
+        function snapshot(item) {
+            var type=item.typename, data={type:type,name:item.name,hidden:item.hidden,
+                                          bounds:item.geometricBounds,children:[],points:[]};
+            if(type==='GroupItem'||type==='CompoundPathItem') {
+                var children=type==='GroupItem'?item.pageItems:item.pathItems;
+                for(var i=0;i<children.length;i++)data.children.push(snapshot(children[i]));
             }
-            if(x.typename==='TextFrame'&&x.contents!==y.contents)throw Error('SVG copy text changed');
-            if(x.typename==='PathItem') {
-                if(x.closed!==y.closed||x.pathPoints.length!==y.pathPoints.length)
-                    throw Error('SVG copy path changed');
-                for(var j=0;j<x.pathPoints.length;j++){
-                    var u=x.pathPoints[j],v=y.pathPoints[j];
-                    coordinate(u.anchor,v.anchor);coordinate(u.leftDirection,v.leftDirection);
-                    coordinate(u.rightDirection,v.rightDirection);
+            if(type==='TextFrame')data.text=item.contents;
+            if(type==='PathItem') {
+                data.closed=item.closed;
+                var points=item.pathPoints;
+                for(var j=0;j<points.length;j++){
+                    var p=points[j];
+                    data.points.push(p.anchor,p.leftDirection,p.rightDirection);
                 }
             }
+            return data;
+        }
+        function walk(x,y) {
+            if(x.type!==y.type || x.name!==y.name || x.hidden!==y.hidden)
+                throw Error('SVG copy identity or visibility changed: '+name);
+            var p=x.bounds,q=y.bounds;
+            coordinate([p[0],p[1]],[q[0],q[1]]);
+            coordinate([p[2],p[3]],[q[2],q[3]]);
+            if(x.children.length!==y.children.length)throw Error('SVG copy hierarchy changed: '+name);
+            if(x.text!==y.text)throw Error('SVG copy text changed: '+name);
+            if(x.closed!==y.closed||x.points.length!==y.points.length)
+                throw Error('SVG copy path changed: '+name);
+            for(var j=0;j<x.points.length;j++)coordinate(x.points[j],y.points[j]);
+            for(var k=0;k<x.children.length;k++)walk(x.children[k],y.children[k]);
         }
         same(a[2]-a[0],b[2]-b[0]);same(a[1]-a[3],b[1]-b[3]);
-        for(var i=0;i<units;i++){
-            var name='SCIUNIT'+('00000'+i).slice(-5);
-            walk(from.groupItems.getByName(name),to.groupItems.getByName(name));
+        var original=[], name;
+        // Even one read on an inactive document can involve a host switch.
+        // Both documents belong to this job. Restore the destination on failure.
+        try {
+            from.activate();
+            for(var i=start;i<end;i++){
+                name='SCIUNIT'+('00000'+i).slice(-5);
+                original.push(snapshot(from.groupItems.getByName(name)));
+            }
+        } finally { to.activate(); }
+        if(app.activeDocument!==to)throw Error('SVG destination changed');
+        for(i=start;i<end;i++){
+            name='SCIUNIT'+('00000'+i).slice(-5);
+            walk(original[i-start],snapshot(to.groupItems.getByName(name)));
         }
-        return 'verified:'+units;
-    })(DATA);""".replace('DATA',jsx_literal(key)+','+str(units))
-    if client.execute_jsx(code)!=f'verified:{units}':
-        raise RuntimeError('SVG copy verification did not complete')
+        return 'verified:'+start+':'+end;
+    })(DATA);"""
+    # Limit each read-only inspection to a small group of units. Traversing
+    # cross-document paths can exceed the guarded client's call timeout.
+    for start in range(0, units, 8):
+        end = min(start + 8, units)
+        script = code.replace('DATA', ','.join(map(jsx_literal, (key, start, end))))
+        if client.execute_jsx(script) != f'verified:{start}:{end}':
+            raise RuntimeError(f'SVG copy verification incomplete for units {start}..{end-1}')
 
 
 def render(args, prepared, units, events, ready, cancel, result, artwork=None):
@@ -226,6 +279,7 @@ def render(args, prepared, units, events, ready, cancel, result, artwork=None):
     recovered = None
     try:
         with IllustratorClient() as client:
+            logging.info('Illustrator version %s desktop %s',client.version,client.desktop_probe)
             try:
                 if cancel.is_set():
                     raise InterruptedError('Cancelled before document creation')
@@ -238,14 +292,14 @@ def render(args, prepared, units, events, ready, cancel, result, artwork=None):
                     if plan:
                         client.lock_active_document()
                         locked = True
-                    initialize_scene(client, scene, key)
-                    waves = plan_primitive_waves(scene, args.agents)
+                    initialize_scene(client, scene, key, fresh=True, locked=locked)
+                    waves = getattr(args,'waves',None) or plan_primitive_waves(scene, args.agents)
                     expected_texts = sum(item['kind'] == 'text' for item in scene['items'])
                     expected_paths = units - expected_texts
                     report['execution'] = 'direct native primitives, one COM worker, spatial waves, synchronized cursor animation'
                     report['objects'] = report.pop('groups')
                     report['native_gradients'] = sum('gradient' in item for item in scene['items'])
-                    report['reference_note'] = scene.get('note', '')
+
                 else:
                     if reveal:
                         width, height, expected_paths, expected_texts, bounds = source_info(client, prepared, key, True)
@@ -295,8 +349,11 @@ def render(args, prepared, units, events, ready, cancel, result, artwork=None):
                 warnings = []
                 batch_times = []
                 started = time.perf_counter()
+                report['animation_wait_seconds']=0.0
+                report['batch_commit_seconds']=batch_times
                 for number, jobs in enumerate(waves, 1):
                     seconds = args.duration / len(waves)
+                    waiting = time.perf_counter()
                     if track:
                         canvas.refresh(events, report['alignment_history'])
                     presentation = previews[number-1] if mac else jobs
@@ -310,6 +367,7 @@ def render(args, prepared, units, events, ready, cancel, result, artwork=None):
                     if cancel.wait(seconds):
                         raise InterruptedError('Drawing cancelled before next wave')
                     batch_started=time.perf_counter()
+                    report['animation_wait_seconds']+=batch_started-waiting
                     if args.scene_json:
                         from swarm_primitives import draw_primitive_wave
                         indices = [index for job in jobs for index in job['indices']]
@@ -330,8 +388,10 @@ def render(args, prepared, units, events, ready, cancel, result, artwork=None):
                         indices = [job['index'] for job in jobs]
                         completed += len(jobs)
                     batch_times.append(round(time.perf_counter()-batch_started,4))
+                    logging.info('Wave %d/%d: %d objects in %.4fs',number,len(waves),len(indices),batch_times[-1])
                     submitted.extend(indices)
                     report['steps'].append({'wave': number, 'groups': completed,
+                                            'jobs': [{k:j[k] for k in ('agent','indices','cost') if k in j} for j in jobs],
                                             'indices': indices,
                                             'paths': paths, 'texts': texts})
                     events.put({'type': 'progress', 'completed': completed})
@@ -350,34 +410,39 @@ def render(args, prepared, units, events, ready, cancel, result, artwork=None):
                     raise RuntimeError('Final source/output path or text counts differ')
                 if args.scene_json:
                     from swarm_primitives import text_recovery_events, verify_scene
-                    client.execute_jsx('$.global[' + jsx_literal(key) + '].releaseArrows(); "arrow templates released";')
+                    from swarm_primitives import finish_scene
+                    cleanup=time.perf_counter()
+                    report.update(finish_scene(client,key))
+                    report['cleanup_seconds']=time.perf_counter()-cleanup
                     counts = verify_scene(client, scene)
                     report.update(counts)
                     report['text_recovery'] = text_recovery_events(client,key)
                     if scene.get('occlusions'):
                         report['verified_occlusions'] = len(scene['occlusions'])
                 else:
+                    if not reveal:
+                        finish_svg_copy(client, units)
                     report.update(verify_svg_geometry(document if reveal else client, prepared))
                     if plan and not reveal:
                         verify_svg_copy(client,key,units)
                 if cancel.is_set():
                     raise InterruptedError('Drawing cancelled before saving')
                 report['actual_construction_seconds'] = time.perf_counter() - started
-                report['batch_commit_seconds'] = batch_times
+                report['batch_total_seconds'] = sum(batch_times)
                 events.put({'type': 'saving'})
                 if reveal:
                     document.save(args.output_dir/'swarm.ai')
                     export_png(document,args.output_dir/'final.png')
                 elif args.scene_json:
                     recovered = save_artwork(client,args.output_dir/'swarm.ai',args.output_dir/'final.png',
-                                             scene,counts,allow_recovery=bool(plan),cancelled=cancel.is_set)
+                                             scene,counts,scale=getattr(args,'preview_scale',100),allow_recovery=bool(plan),cancelled=cancel.is_set)
                 else:
                     client.save_document(args.output_dir / 'swarm.ai')
                     export_png(client, args.output_dir / 'final.png')
                 saved_sha256 = file_hash(args.output_dir/'swarm.ai') if plan else None
                 report.update(status='complete', paths=paths, texts=texts, warnings=warnings)
             except Exception as failure:
-                if args.scene_json and client.available and getattr(failure,'code',None)=='ILLUSTRATOR_PARM':
+                if args.scene_json and client.available and getattr(failure,'code',None)=='ILLUSTRATOR_PARM' and not str(failure).startswith('PALETTE|'):
                     from swarm_primitives import text_recovery_events
                     try:
                         report['text_recovery'] = text_recovery_events(client,key)
@@ -444,6 +509,7 @@ def render(args, prepared, units, events, ready, cancel, result, artwork=None):
 
 
 def main():
+    started=time.perf_counter()
     parser = argparse.ArgumentParser(description=__doc__)
     source_group = parser.add_mutually_exclusive_group()
     source_group.add_argument('--source-svg', type=Path)
@@ -457,6 +523,7 @@ def main():
     parser.add_argument('--artboard-rect', type=int, nargs=4, metavar=('X', 'Y', 'WIDTH', 'HEIGHT'))
     parser.add_argument('--manual-align', action='store_true', help='Drag across the artboard instead of automatic alignment')
     parser.add_argument('--calibration-timeout', type=float, default=180)
+    parser.add_argument('--preview-scale',type=int,choices=range(1,401),metavar='1..400',default=100)
     parser.add_argument('--validate-only', action='store_true')
     parser.add_argument('--delivery-plan',type=Path,help='Audit the final editable AI after all drawing waves')
     args = parser.parse_args()
@@ -479,14 +546,15 @@ def main():
         args.plan_sha256 = file_hash(args.delivery_plan)
     args.output_dir = args.output_dir.expanduser().resolve()
     if args.scene_json:
-        from swarm_primitives import write_commands
+        from swarm_primitives import write_commands, plan_primitive_waves
         source = read_json(args.scene_json.expanduser().resolve())
         artwork = prepare_artwork(source,args.delivery_plan)
         scene = artwork.scene
         args.output_dir.mkdir(parents=True, exist_ok=False)
         prepared = args.output_dir / 'scene.json'
         prepared.write_text(json.dumps(scene, ensure_ascii=False, indent=2), encoding='utf-8')
-        write_commands(scene, args.output_dir / 'commands.jsx', args.agents, args.duration)
+        args.waves=plan_primitive_waves(scene,args.agents)
+        write_commands(scene, args.output_dir / 'commands.jsx', args.agents, args.duration,args.waves)
         units = len(scene['items'])
     else:
         source = (args.source_svg or ROOT / 'examples/specs/swarm_demo.svg').expanduser().resolve()
@@ -503,7 +571,9 @@ def main():
             print(json.dumps(artwork.applicability,ensure_ascii=True))
             return 2
         return 0
-    logging.basicConfig(level=logging.INFO, handlers=[logging.FileHandler(args.output_dir / 'process.log', encoding='utf-8')])
+    if sys.platform not in ('darwin','win32'):
+        parser.error('Live Illustrator presentation requires Windows or macOS. Use --validate-only offline.')
+    logging.basicConfig(level=logging.INFO, force=True, format='%(asctime)s %(levelname)s %(message)s', handlers=[logging.FileHandler(args.output_dir / 'process.log', encoding='utf-8')])
     events, ready, cancel = queue.Queue(), threading.Event(), threading.Event()
     result = {}
     if sys.platform == 'darwin':
@@ -535,6 +605,9 @@ def main():
         ready.set()
         worker.join()  # Keep COM ownership alive until any in-flight operation finishes.
     report = result.get('report', {})
+    report['total_seconds']=time.perf_counter()-started
+    if sys.platform == 'win32':
+        report['overlay_samples'] = overlay.samples
     report['artboard_screen_rect'] = overlay.rectangle
     (args.output_dir / 'process.json').write_text(json.dumps(report, indent=2), encoding='utf-8')
     print(f"{report.get('status', 'failed')}: {args.output_dir}", flush=True)

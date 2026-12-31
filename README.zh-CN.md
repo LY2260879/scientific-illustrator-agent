@@ -2,7 +2,7 @@
 
 [English](README.md) · 简体中文 · [![Release](https://img.shields.io/github/v/release/LY2260879/scientific-illustrator-agent?label=Release&color=256573)](https://github.com/LY2260879/scientific-illustrator-agent/releases/latest) [![Windows offline tests](https://github.com/LY2260879/scientific-illustrator-agent/actions/workflows/windows-offline.yml/badge.svg)](https://github.com/LY2260879/scientific-illustrator-agent/actions/workflows/windows-offline.yml)
 
-**在 Windows 和 macOS 版 Adobe Illustrator 中绘制可继续修改的科研图。** 从文字描述或参考图出发，智能助手按科学含义拆分对象，通过语义化矢量重建生成原生路径、编组和可编辑文字。
+**生成可编辑的 Illustrator 科研图或独立 SVG。** v0.6.0 的两个后端共用场景描述、布局和[科研组件库](docs/lab_components.md)。独立 SVG 无需安装或启动 Adobe 软件。
 
 [安装](#安装) · [第一张图](#第一张图) · [复现仪器图](#验收保存后的图稿) · [提示词库](docs/prompts.md) · [版本记录](CHANGELOG.md)
 
@@ -26,6 +26,8 @@ flowchart TD
     B --> F[FigureSpec · 布局]
     B --> G[Artwork · 投影和端口]
     B --> S[SVG · 校验与声明式轮廓检查]
+    F --> T[独立 SVG · Python]
+    G --> T
     F --> N[原生绘制]
     G --> N
     G --> W[可选多光标分批执行]
@@ -55,6 +57,9 @@ flowchart TD
 
 
 ## 案例与能力范围
+**严格矢量复刻（Strict Reconstruction）** 保留参考图的可见细节。**科研美化重绘（Scientific Redesign）** 在保留科学含义的前提下改进排版。**自主设计（Autonomous Construction）** 根据已知事实和约束构建完整图稿。三种意图均可选择两个后端，演示方式单独决定。
+
+使用可复用端口连接仪器、反应器和流体管路，将贝塞尔路径、渐变、透明度、裁剪和分组与可编辑公式、上下标组合。共享相机把受支持的立体结构投影到二维矢量图，能力范围限于科研图形表达，不提供通用三维建模。[双后端使用说明](docs/svg_backend.md) · [版本说明](RELEASE_NOTES.zh-CN.md)
 
 | 任务 | 示例 | 能力边界 |
 | --- | --- | --- |
@@ -108,8 +113,15 @@ flowchart TD
 科研图件须记录来源和 AI 参与情况，核查使用授权，并由科研人员复核内容及目标期刊政策。
 
 ## 安装
+**独立 SVG** · 解压 `scientific-illustrator-agent-v0.6.0.zip`，进入 Skill 根目录，用 Python 3.9+ 运行下方命令生成可编辑的水处理装置图。Artwork 仅需标准库。FigureSpec 另需 `pydantic>=1.10,<3`。仅生成 SVG 可跳过 Illustrator 安装和连接步骤。
 
-**macOS** 请用包含 AppleScript 接口的源码，按 [Mac 安装与运行说明](docs/macos.md) 在终端执行。原 v0.5.0 发布包还没有该接口。详见[兼容性报告](macos_compatibility_report.md)。
+```sh
+python -S examples/render_artwork.py examples/specs/component_process.json --backend svg --output outputs/water.svg
+```
+
+**Adobe Illustrator Native Backend** 仍是默认后端。选择 `--backend illustrator` 可保留原生对象与整框公式编辑。重新导入 SVG 时 Illustrator 可能拆分混排文字。
+
+**macOS** 请按 [Mac 安装说明](docs/macos.md) 设置 AppleScript 桥接和权限。
 
 **Windows** 准备 Windows 10/11、已激活并完成首次启动的 Illustrator 和 Python 3.9 或更新版本。原 Windows 桌面实测环境为 Illustrator 2022（26.3.1）和 Python 3.9.13。Windows 离线测试矩阵覆盖 Python 3.9、3.12。Windows 上的 Illustrator 2020 及其他版本尚未验证。
 
@@ -119,7 +131,7 @@ flowchart TD
 
 只有远程对话权限的助手无法直接控制本机桌面。手动安装时，将完整文件夹放入宿主识别的目录，例如 Codex 的 `~/.agents/skills/scientific-illustrator-agent/`，必要时重新加载宿主。只启用一份副本，核对 [SKILL.md](SKILL.md) 与 [pyproject.toml](pyproject.toml) 版本一致。复制单个 Markdown 文件会缺少绘图资源。
 
-**没有智能助手也能运行示例。** [下载当前源码 ZIP](https://github.com/LY2260879/scientific-illustrator-agent/archive/refs/heads/main.zip) 并解压。[v0.5.0 发布包](https://github.com/LY2260879/scientific-illustrator-agent/releases/tag/v0.5.0) 可以运行绘图程序，但最初的压缩包尚未包含[水处理验收计划](docs/examples/water.plan.json)。完整复现本页请用当前源码。
+**没有智能助手也能运行示例。** 使用完整 Skill ZIP 或[下载源码](https://github.com/LY2260879/scientific-illustrator-agent/archive/refs/heads/main.zip)。Wheel 只含 Python 库及随库资源。
 
 以下为 Windows 命令。进入同时包含 `SKILL.md` 和 `requirements.txt` 的目录，在文件夹空白处右键打开 PowerShell。逐行运行，出现错误先停下。虚拟环境只需创建一次。以后重新打开终端，在同一目录重新执行 `$py` 赋值行即可继续。
 
@@ -172,7 +184,7 @@ $ai = 'outputs/water/artwork.ai'
 
 ## 后续方向与反馈
 
-优先评估陌生参考图、复杂轮廓和视觉差异检查。任意 AI 原地修改、自动全图质检、MCP、通用 PDF/SVG 导出尚未覆盖。[架构与路线](docs/design_architecture.md) · [能力记录](docs/capability_audit.md)
+优先评估陌生参考图、复杂轮廓和视觉差异检查。任意 AI 原地修改、自动全图质检、MCP、通用 PDF 导出尚未覆盖。[架构与路线](docs/design_architecture.md) · [能力记录](docs/capability_audit.md)
 
 反馈问题时请附操作系统、Python、Illustrator 版本和最小复现示例。分享文件前清除保密科研内容和凭据。
 

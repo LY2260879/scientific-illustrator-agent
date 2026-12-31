@@ -120,6 +120,10 @@ def _segment_metrics(segment):
 
 def primitive_signature(geometry, rows):
     """True/false for observable contracts; None for shapes with no such proof."""
+    if geometry == 'assembly':
+        # Composite of native shapes. Text and arrows have independent contracts.
+        return len(rows) > 1 and all(row['kind']=='PathItem' and len(row['paths'])==1 and
+                                    len(row['paths'][0]['nodes'])>=2 for row in rows)
     if geometry == 'sphere_array':
         names = [row['name'].rsplit('__site_', 1) for row in rows]
         if (not names or any(len(name)!=2 or not re.fullmatch(r'\d+(?:_\d+_\d+)?', name[1]) for name in names)
@@ -131,17 +135,28 @@ def primitive_signature(geometry, rows):
         return min(widths) >= .994*max(widths)
     if geometry == 'cylinder_shell':
         return _shell_signature(rows)
-    if geometry not in ('rect', 'ellipse', 'curve', 'polygon', 'text'):
+    if geometry == 'ring':
+        if len(rows) != 1 or rows[0]['kind'] != 'CompoundPathItem' or len(rows[0]['paths']) != 2:
+            return False
+        paths = rows[0]['paths']
+        if not all(primitive_signature('ellipse', [{'kind': 'PathItem', 'paths': [p]}]) for p in paths):
+            return False
+        inner, outer = sorted((Polygon(_coordinates(p)) for p in paths), key=lambda p: p.area)
+        return (inner.is_valid and outer.is_valid and inner.area > 0 and
+                outer.contains(inner) and outer.boundary.disjoint(inner.boundary))
+    if geometry not in ('rect', 'ellipse', 'curve', 'polygon', 'polyline', 'text'):
         return None
     if geometry == 'text':
         return len(rows)==1 and rows[0]['kind']=='TextFrame'
     if len(rows) != 1 or rows[0]['kind'] != 'PathItem' or len(rows[0]['paths']) != 1:
         return False
     path = rows[0]['paths'][0]
-    if geometry in ('curve','polygon'):
+    if geometry in ('curve','polygon','polyline'):
         segments = [_segment_metrics(segment) for segment in _cubic_segments(path)]
         if not segments or any(length==0 for length,_,_ in segments):
             return False
+        if geometry == 'polyline':
+            return not path['closed'] and len(segments) >= 2 and not _has_handles(path)
         if geometry=='polygon':
             if not path['closed'] or len(segments)<3 or not all(flat for _,_,flat in segments):
                 return False
@@ -272,9 +287,13 @@ def opaque_gradient_clearance(front, back):
     if not front or not back:
         return None
 
-    def channels(shapes):
+    def channels(shapes, *, foreground=False):
         areas = []
         for shape in shapes:
+            # A clipping mask can only subtract from a foreground footprint.
+            # Bound with the complete original stroke, never a masked denominator.
+            if foreground and shape.row.get('clip_only') and shape.row['kind'] == 'PathItem':
+                shape = NativeShape(dict(shape.row, safe_paint=True))
             if not shape.paths or not shape.row['editable'] or not shape.row['safe_paint']:
                 return None
             paths = []
@@ -293,7 +312,7 @@ def opaque_gradient_clearance(front, back):
                          if not geometry.is_empty)
         return areas
 
-    foreground, background = channels(front), channels(back)
+    foreground, background = channels(front, foreground=True), channels(back)
     if not foreground or not background or max(i for i,_ in foreground)>=min(i for i,_ in background):
         return None
     outer_front = unary_union([area.buffer(FLATNESS) for _,area in foreground])

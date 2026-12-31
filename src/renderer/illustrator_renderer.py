@@ -40,7 +40,7 @@ def render_figure_spec(spec: FigureSpec, output: Path) -> dict[str, Any]:
     LOGGER.info("Render FigureSpec mode=%s nodes=%d edges=%d spec=%s", spec.mode, len(spec.nodes), len(spec.edges), paths["spec"])
     with IllustratorClient() as client:
         client.create_document(scene["width"], scene["height"])
-        result = client.execute_jsx(JSXBuilder.render_scene(scene))
+        result = client.execute_jsx(JSXBuilder.render_scene(dict(scene, fresh_document=True)))
         if not result.startswith("OK|"):
             raise IllustratorError(f"Unexpected render result: {result}")
         _, count, warnings = result.split("|", 2)

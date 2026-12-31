@@ -1,1 +1,1 @@
-"""Structured figure to editable Illustrator objects."""
+"""Backends for editable scientific vectors and native delivery evidence."""

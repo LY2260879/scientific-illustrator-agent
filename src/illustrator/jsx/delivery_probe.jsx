@@ -1,5 +1,6 @@
 /* Inspect a disposable saved-AI copy. Calls use a unique private document key. */
 (function (config) {
+    /* SCIENTIFIC_TEXT_HELPERS */
     function json(value) {
         if (value === null || typeof value === 'undefined') return 'null';
         if (typeof value === 'string') {
@@ -30,11 +31,12 @@
         return '#' + channel(value.red) + channel(value.green) + channel(value.blue);
     }
     function radial(value) {
-        if (!value || value.typename !== 'GradientColor' || value.gradient.type !== GradientType.RADIAL)
-            return null;
-        var stops = [];
-        for (var i = 0; i < value.gradient.gradientStops.length; i++) {
-            var stop = value.gradient.gradientStops[i];
+        if (!value || value.typename !== 'GradientColor') return null;
+        var gradient = value.gradient;
+        if (gradient.type !== GradientType.RADIAL) return null;
+        var stops = [], nativeStops = gradient.gradientStops;
+        for (var i = 0; i < nativeStops.length; i++) {
+            var stop = nativeStops[i];
             stops.push({offset: stop.rampPoint, color: rgb(stop.color), opacity: stop.opacity, midpoint: stop.midPoint});
         }
         return {type: 'radial', origin: value.origin.slice(0), radius: value.length, stops: stops,
@@ -54,13 +56,74 @@
             }
         }
     }
+    function readCharacter(frame, index) {
+        var a = frame.characters[index].characterAttributes;
+        return [a.textFont.name, a.size, a.baselineShift, rgb(a.fillColor)];
+    }
+    function readStyles(frame, row) {
+        row.styles = [];
+        var count = frame.characters.length;
+        for (var c = 0; c < count; c++) {
+            var style;
+            try { style = readCharacter(frame, c); }
+            catch (first) {
+                if (row.style_retry || !/1346458189|\bPARM\b/i.test(String(first))) throw first;
+                row.style_retry = {index:c, error:String(first), stage:'readCharacter', retries:1};
+                $.gc();
+                app.redraw();
+                try { style = readCharacter(frame, c); }
+                catch (second) {
+                    throw Error(frame.name+' character '+c+' read failed: '+first+' / '+second);
+                }
+                row.style_retry.status = 'recovered';
+            }
+            row.styles.push(style);
+        }
+    }
+    function readBaselines(frame) {
+        var runs=[], count=frame.characters.length;
+        for(var c=0;c<count;c++){
+            var ca=frame.characters[c].characterAttributes, shift=ca.baselineShift;
+            if(shift) runs.push([c,shift,ca.size]);
+        }
+        return runs;
+    }
+    function emptyLayers(doc) {
+        var result=[];
+        for(var i=0;i<doc.layers.length;i++)
+            if(!doc.layers[i].pageItems.length && !doc.layers[i].layers.length)result.push(doc.layers[i].name);
+        return result;
+    }
     function open() {
+        $.gc();
         var doc = app.open(new File(config.ai));
+        app.redraw();
         var state = {doc: doc, items: {}, rows: []};
         $.global[config.key] = state;
         state.board = doc.artboards[0].artboardRect;
         function point(v) { return [v[0] - state.board[0], state.board[1] - v[1]]; }
         function path(p) {
+            try { return readPath(p); }
+            catch (firstRead) {
+                if (!/1346458189|\bPARM\b/i.test(String(firstRead))) throw firstRead;
+                $.gc();
+                app.redraw();
+                // Discard stale path/gradient proxies without replaying any mutation.
+                $.sleep(60);
+                var fresh = p;
+                if (parseInt(app.version, 10) >= 25 && p.typename === 'PathItem' &&
+                    p.parent.typename !== 'CompoundPathItem' && p.uuid) {
+                    fresh = doc.getPageItemFromUuid(p.uuid);
+                    if (!fresh || fresh.uuid !== p.uuid) throw Error('Inspection identity changed');
+                }
+                var restored;
+                try { restored = readPath(fresh); }
+                catch (again) { throw Error(p.name+' read failure: '+String(firstRead)+' / '+String(again)); }
+                restored.readback_retry = String(firstRead);
+                return restored;
+            }
+        }
+        function readPath(p) {
             var nodes = [];
             for (var j = 0; j < p.pathPoints.length; j++) {
                 var n = p.pathPoints[j];
@@ -70,16 +133,17 @@
             if (p.stroked) for (var dash in p.strokeDashes) {
                 if (p.strokeDashes[dash] > 0) dashed = true;
             }
-            var row = {closed: p.closed, nodes: nodes, fill: p.filled ? rgb(p.fillColor) : null,
+            var paint = p.filled ? p.fillColor : null;
+            var row = {closed: p.closed, nodes: nodes, fill: rgb(paint),
                     stroke: p.stroked ? rgb(p.strokeColor) : null, width: p.stroked ? p.strokeWidth : 0,
                     dashed: dashed, clipping: p.clipping, cap: String(p.strokeCap), join: String(p.strokeJoin)};
-            var gradient = p.filled ? radial(p.fillColor) : null;
+            var gradient = radial(paint);
             if (gradient) {
                 gradient.origin = point(gradient.origin);
                 row.gradient = gradient;
             }
             if (row.fill === 'GradientColor') {
-                var fill = p.fillColor.gradient, stops = fill.gradientStops;
+                var fill = paint.gradient, stops = fill.gradientStops;
                 var opaque = stops.length >= 2 &&
                     (fill.type === GradientType.LINEAR || fill.type === GradientType.RADIAL);
                 for (var s = 0; s < stops.length && opaque; s++) {
@@ -90,26 +154,30 @@
             }
             return row;
         }
-        function children(container, parent, unavailable, unsafe) {
+        function children(container, parent, unavailable, unsafe, clipped) {
             var i, child;
             if (container.typename === 'Layer') {
                 unavailable = unavailable || !container.visible || container.locked;
                 unsafe = unsafe || container.opacity < 100 || container.blendingMode !== BlendModes.NORMAL;
-                for (i = 0; i < container.layers.length; i++) children(container.layers[i], parent, unavailable, unsafe);
+                for (i = 0; i < container.layers.length; i++) children(container.layers[i], parent, unavailable, unsafe, clipped);
             }
             for (i = 0; i < container.pageItems.length; i++) {
                 child = container.pageItems[i];
                 if (child.parent !== container) continue;
                 var id = String(state.rows.length), kind = child.typename, b = child.geometricBounds;
                 var locked = unavailable || child.hidden || child.locked;
-                var protectedPaint = unsafe || child.opacity < 100 || child.blendingMode !== BlendModes.NORMAL ||
-                    (kind === 'GroupItem' && child.clipped);
+                var protectedPaint = unsafe || child.opacity < 100 || child.blendingMode !== BlendModes.NORMAL;
+                var masked = clipped || (kind === 'GroupItem' && child.clipped);
                 var row = {id: id, parent: parent, name: child.name, kind: kind,
                            bounds: point([b[0],b[1]]).concat(point([b[2],b[3]])),
-                           editable: child.editable && !locked, safe_paint: !protectedPaint};
+                           editable: child.editable && !locked, safe_paint: !protectedPaint && !masked};
+                if (masked && !protectedPaint) row.clip_only=true;
                 state.items[id] = child;
                 state.rows.push(row);
-                if (kind === 'GroupItem') children(child, id, locked, protectedPaint);
+                if (kind === 'GroupItem') {
+                    row.clipped=child.clipped;
+                    children(child, id, locked, protectedPaint, masked);
+                }
                 if (kind === 'PathItem') row.paths = [path(child)];
                 if (kind === 'CompoundPathItem') {
                     row.paths = [];
@@ -117,7 +185,18 @@
                 }
                 if (kind === 'TextFrame') {
                     row.text = child.contents;
+                    if (config.text_styles === true || (config.text_styles && config.text_styles[row.name])) {
+                        readStyles(child, row);
+                    }
                     readTextFont(child, row);
+                    try { row.scripted=readBaselines(child); }
+                    catch (firstRead) {
+                        if (!/1346458189|\bPARM\b/i.test(String(firstRead))) throw firstRead;
+                        row.baseline_retry=String(firstRead);
+                        app.redraw();
+                        try { row.scripted=readBaselines(child); }
+                        catch (again) { throw Error("Baseline read failed: "+row.name+" "+String(again)); }
+                    }
                     // Mixed appearances sometimes have no readable uniform fill.
                     // An explicit protected fill still needs a verified color.
                     try { row.fill = rgb(child.textRange.characterAttributes.fillColor); }
@@ -127,7 +206,8 @@
         }
         for (var i = 0; i < doc.layers.length; i++) children(doc.layers[i], null, false, false);
         return write({illustrator_version: app.version, reopened: true, board_count: doc.artboards.length,
-                      raster: doc.rasterItems.length, placed: doc.placedItems.length,
+                      gradients:doc.gradients.length, mesh:doc.meshItems.length, layers:doc.layers.length,
+                      empty_layers:emptyLayers(doc), raster: doc.rasterItems.length, placed: doc.placedItems.length,
                       rows: state.rows, board: state.board,
                       counts: {paths: doc.pathItems.length, text: doc.textFrames.length,
                                compounds: doc.compoundPathItems.length, groups: doc.groupItems.length}});
@@ -257,16 +337,20 @@
             } else if (probe.operation === 'edit_text') {
                 row.passed = targets.length > 0;
                 for (i = 0; i < targets.length; i++) {
+                    row.stage = 'read';
                     var text = targets[i];
                     if (text.typename !== 'TextFrame') throw Error('Edit target is not live text');
                     before = text.contents;
-                    try {
-                        text.characters.add('Q');
-                        row.passed = row.passed && text.contents === before + 'Q';
-                    } finally {
-                        if (text.contents === before + 'Q') text.characters[text.characters.length - 1].remove();
-                    }
-                    row.passed = row.passed && text.contents === before;
+                    // On error the entire private document is discarded. Do not
+                    // attempt another mutation in a possibly corrupt story.
+                    row.stage = 'insert';
+                    editScientificText(text,before.length,0,'Q');
+                    row.stage = 'check insertion';
+                    if (text.contents !== before + 'Q') throw Error('Insertion mismatch');
+                    row.stage = 'restore';
+                    editScientificText(text,before.length,1,'');
+                    row.stage = 'check restoration';
+                    if (text.contents !== before) throw Error('Restoration mismatch');
                 }
                 row.restored = row.passed;
             } else if (probe.operation === 'recolor') {
@@ -298,8 +382,26 @@
                 for (i = 0; i < targets.length; i++) row.restored = row.restored && !targets[i].hidden;
                 row.passed = row.passed && row.restored;
             }
-        } catch (e) { row.passed = false; row.error = e.message; }
+        } catch (e) {
+            row.passed = false;
+            row.error = String(e);
+            row.line = e.line;
+            if (row.operation === 'edit_text') {
+                // Never classify a validation failure as retryable just because
+                // a second, unrelated host error occurred during rollback.
+                var parm = /1346458189|\bPARM\b/i;
+                if (e.writeFailure && e.restoreFailure) {
+                    row.write_failure = e.writeFailure;
+                    row.restore_failure = e.restoreFailure;
+                    if (parm.test(e.writeFailure.error) && parm.test(e.restoreFailure.error))
+                        row.host_code = 1346458189;
+                } else if (parm.test(row.error) && row.error.indexOf(' / restore: ') < 0) {
+                    row.host_code = 1346458189;
+                }
+            }
+        }
         results.push(row);
+        if (!row.passed && row.operation === 'edit_text') break;
     }
     return write(results);
 })

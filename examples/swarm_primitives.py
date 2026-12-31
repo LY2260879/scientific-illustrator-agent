@@ -1,7 +1,7 @@
 """Plan spatial waves and create native paths/text through the bundled COM renderer."""
 from __future__ import annotations
 
-import json
+import logging
 import math
 from urllib.parse import unquote
 import re
@@ -9,8 +9,10 @@ from pathlib import Path
 
 from illustrator.com_client import IllustratorError, jsx_literal
 from illustrator.jsx_builder import NATIVE_TEXT
-from layout.occlusion import compile_spatial
-from layout.arrow_geometry import artwork_arrow, split
+from layout.occlusion import compile_spatial, group_path
+# Preserve the public names used by existing scripts and presentation modes.
+from layout.artwork import (item_bounds, item_trace, prepare_arrow, validate_arrow,
+                            text_alignment, validate_closed_edges, validate_gradient, validate_scene)
 
 ROOT = Path(__file__).resolve().parents[1]
 TEMPLATE = ROOT / 'src/illustrator/jsx/artwork.jsx'
@@ -19,252 +21,205 @@ ARROW_PATH = ROOT / 'src/illustrator/jsx/arrow_path.jsx'
 
 INITIALIZE = '''function initializeSwarm(scene,key){
     var doc=app.activeDocument, layers={}, groups={}, slots=[];
+    var blank=doc.layers.length===1 && doc.layers[0].pageItems.length===0 ? doc.layers[0] : null;
+    var masks=[];
     for(var order=0;order<scene.items.length;order++){
         var i=scene.stack_order ? scene.stack_order[order] : order;
-        var item=scene.items[i];
-        if(!layers[item.layer]){
-            var layer=doc.layers.add(); layer.name=item.layer; layers[item.layer]=layer;
+        var item=scene.items[i], layerKey='L'+item.layer;
+        if(!layers[layerKey]){
+            var layer=doc.layers.add(); layer.name=item.layer; layers[layerKey]=layer;
         }
-        var parent=layers[item.layer];
-        if(item.group){
-            var groupKey=item.layer+'/'+item.group;
+        var parent=layers[layerKey], path=item.group_path || (item.group?[item.group]:[]);
+        var groupKey=layerKey.length+':'+layerKey;
+        for(var g=0;g<path.length;g++){
+            groupKey+='|'+path[g].length+':'+path[g];
             if(!groups[groupKey]){
                 groups[groupKey]=parent.groupItems.add();
-                groups[groupKey].name='SCI_GROUP_'+item.group;
+                groups[groupKey].name='SCI_GROUP_'+path[g];
             }
             parent=groups[groupKey];
         }
         slots[i]=parent.groupItems.add();
         slots[i].name='SWARM_SLOT'+('00000'+i).slice(-5);
     }
-    $.global[key]={slots:slots,textRecovery:[]};
+    var state=$.global[key]={slots:slots,textRecovery:[],swatches:{}};
+    state.finish=function(){
+        if(app.activeDocument!==doc || state.total!==slots.length)throw Error('Incomplete or inactive scene');
+        state.releaseArrows();
+        for(var n=0;n<slots.length;n++){
+            var slot=slots[n];
+            if(slot.pageItems.length!==1)throw Error('Unexpected slot contents: '+n);
+            var leaf=slot.pageItems[0];
+            leaf.move(slot,ElementPlacement.PLACEBEFORE);
+            if(scene.items[n].clipping)masks.push(leaf);
+            if(slot.pageItems.length)throw Error('Could not release slot '+n);
+            slot.remove();
+        }
+        for(var m=0;m<masks.length;m++){
+            var mask=masks[m], owner=mask.parent;
+            mask.move(owner,ElementPlacement.PLACEATBEGINNING);
+            mask.stroked=false;mask.filled=false;mask.clipping=true;owner.clipped=true;
+        }
+        if(blank && !blank.pageItems.length && !blank.layers.length && doc.layers.length>1)blank.remove();
+        app.redraw();
+        return 'finished|'+masks.length+'|'+doc.gradients.length;
+    };
     app.executeMenuCommand('fitin'); app.redraw(); return 'ready';
 }'''
 
 
-def validate_scene(scene):
-    scene = compile_spatial(scene)
-    for dimension in ('width', 'height'):
-        value = scene[dimension]
-        if not isinstance(value, (int, float)) or not math.isfinite(value) or not 1 <= value <= 16383:
-            raise ValueError('Scene dimensions must be finite and 1..16383 points')
-    items = scene['items']
-    if not items or len({item['id'] for item in items}) != len(items):
-        raise ValueError('Scene needs primitives with unique IDs')
-    for item in items:
-        if item['kind'] not in ('rect', 'ellipse', 'path', 'arrow', 'text'):
-            raise ValueError('Unsupported primitive kind')
-        if item['kind'] in ('path', 'arrow') and len(item['points']) < 2:
-            raise ValueError('A path needs at least two points')
-        if 'handles' in item:
-            handles = item['handles']
-            if item['kind'] not in ('path','arrow') or len(handles) != len(item['points']):
-                raise ValueError('Provide one Bezier handle record per path anchor')
-            for pair in handles:
-                if not isinstance(pair, dict) or set(pair) - {'left', 'right'}:
-                    raise ValueError('Expected left/right Bezier handles')
-                for point in pair.values():
-                    if len(point) != 2 or not all(math.isfinite(v) for v in point):
-                        raise ValueError('Bezier handles require finite 2D coordinates')
-        if item['kind'] == 'path' and item.get('closed'):
-            validate_closed_edges(item, item['id'])
-        if 'hole' in item:
-            hole = item['hole']
-            if (item['kind'] != 'path' or not item.get('closed') or item.get('gradient')
-                    or not isinstance(hole, dict) or set(hole) != {'points', 'handles'}
-                    or len(hole['points']) < 3 or len(hole['points']) != len(hole['handles'])):
-                raise ValueError('A compound path needs one closed hole with matching handles and solid paint')
-            validate_closed_edges(hole, item['id'] + ' hole')
-            for point in item_trace(dict(hole, kind='path', closed=True)):
-                if not all(math.isfinite(value) for value in point):
-                    raise ValueError('Hole coordinates must be finite')
-        for point in item_trace(item):
-            if not all(math.isfinite(value) for value in point):
-                raise ValueError('Primitive coordinates must be finite')
-        if 'gradient' in item:
-            validate_gradient(item)
-        if item['kind'] == 'text':
-            if not isinstance(item.get('text'), str) or not item['text'].strip():
-                raise ValueError('A text primitive needs a nonempty semantic label')
-            leading = item.get('leading')
-            if leading is not None and (type(leading) not in (int, float) or not 0 < leading <= 1000):
-                raise ValueError('Text leading must be in (0, 1000] points')
-            if item.get('paragraph_align') not in (None, 'left', 'center', 'right'):
-                raise ValueError('Unknown text paragraph alignment')
-        if item['kind'] == 'arrow':
-            validate_arrow(item)
-            prepare_arrow(item)
-    # Validate all nested numeric attributes, including opacity and rich text runs.
-    json.dumps(scene, allow_nan=False)
-
-
-def validate_closed_edges(path, label):
-    points = [tuple(point) for point in path['points']]
-    if points[0] == points[-1]:
-        raise ValueError(f'{label}: closed path repeats its first anchor')
-    handles = path.get('handles') or [{} for _ in points]
-    for index, (start, end) in enumerate(zip(points, points[1:])):
-        if (start == end and tuple(handles[index].get('right', start)) == start and
-                tuple(handles[index+1].get('left', end)) == end):
-            raise ValueError(f'{label}: zero-length closed path edge at anchor {index}')
-
-
-def validate_gradient(item):
-    if item['kind'] == 'text':
-        raise ValueError('Gradient fills require a shape primitive')
-    gradient = item['gradient']
-    mode = gradient.get('type', 'linear')
-    if mode == 'radial':
-        center = gradient.get('center')
-        if (item['kind'] != 'ellipse' or item['width'] <= 0
-                or not math.isclose(item['width'], item['height'], rel_tol=1e-8)
-                or not isinstance(center, (list, tuple)) or len(center) != 2
-                or not all(type(value) in (int, float) and math.isfinite(value) for value in center)):
-            raise ValueError('Radial gradients require a circle and a finite focus')
-        r = item['width']/2
-        if math.dist(center, (item['x']+r,item['y']+r)) >= r:
-            raise ValueError('Radial gradient focus must be inside the circle')
-    elif mode == 'linear':
-        start, end = gradient['start'], gradient['end']
-        if len(start) != 2 or len(end) != 2 or not all(math.isfinite(v) for v in start + end):
-            raise ValueError('Gradient start and end require two finite coordinates')
-        if math.dist(start, end) <= 0:
-            raise ValueError('Gradient start and end must differ')
-    else:
-        raise ValueError('Unknown gradient type')
-    stops = gradient['stops']
-    if len(stops) < 2:
-        raise ValueError('A gradient requires at least two stops')
-    offsets = [stop['offset'] for stop in stops]
-    if offsets != sorted(offsets) or not all(math.isfinite(v) and 0 <= v <= 100 for v in offsets):
-        raise ValueError('Gradient offsets must increase within 0..100')
-    for stop in stops:
-        if not re.fullmatch(r'#[0-9A-Fa-f]{6}', stop['color']):
-            raise ValueError('Gradient colors must use #RRGGBB')
-        opacity = stop.get('opacity', 100)
-        if not math.isfinite(opacity) or not 0 <= opacity <= 100:
-            raise ValueError('Gradient opacity must be 0..100')
-
-
-def validate_arrow(item):
-    if item.get('arrow_backend', 'auto') not in ('auto','geometry','native'):
-        raise ValueError('Unknown arrow_backend')
-    if item.get('closed') or item.get('gradient') or not item.get('stroke') or item.get('stroke_width', 0) <= 0:
-        raise ValueError('A native arrow requires an open stroked path')
-    options = item.get('arrowheads', {})
-    for end, default in [('start', 0), ('end', 7)]:
-        number = options.get(end, default)
-        if not isinstance(number, int) or not 0 <= number <= 39:
-            raise ValueError('Native arrowhead numbers must be 0..39')
-        scale = options.get(end + '_scale', 100)
-        if not math.isfinite(scale) or scale <= 0:
-            raise ValueError('Native arrowhead scales must be positive')
-        for attr in ('length','width'):
-            key=end+'_'+attr
-            if key in options and (not math.isfinite(options[key]) or options[key]<=0
-                                   or item.get('arrow_backend')=='native'):
-                raise ValueError('Explicit head dimensions require positive geometry lengths in points')
-    if not options.get('start', 0) and not options.get('end', 7):
-        raise ValueError('A native arrow requires at least one arrowhead')
-    if options.get('align', 0) not in (0, 1):
-        raise ValueError('Native arrowhead alignment must be 0 or 1')
-    coordinates = [tuple(p) for p in item['points']]
-    coordinates.extend(tuple(p) for pair in item.get('handles', []) for p in pair.values())
-    if len(set(coordinates)) < 2:
-        raise ValueError('An arrow needs an endpoint direction')
-
-
-def item_trace(item):
-    if item['kind'] in ('path', 'arrow'):
-        points = [list(point) for point in item['points']]
-        if item.get('handles'):
-            trace=[points[0]]
-            segments=list(zip(points,points[1:]))
-            if item.get('closed'):
-                segments.append((points[-1],points[0]))
-            for i,(a,b) in enumerate(segments):
-                p=item['handles'][i].get('right',a)
-                q=item['handles'][(i+1)%len(points)].get('left',b)
-                trace.extend(split((a,p,q,b),j/16)[0][3] for j in range(1,17))
-            return trace
-        if item.get('closed'):
-            points.append(points[0])
-        return points
-    x, y, width, height = (item[key] for key in ('x', 'y', 'width', 'height'))
-    if item['kind'] == 'ellipse':
-        return [[x + width / 2 * (1 + math.cos(i * math.tau / 32)),
-                 y + height / 2 * (1 + math.sin(i * math.tau / 32))] for i in range(33)]
-    return [[x, y], [x + width, y], [x + width, y + height], [x, y + height], [x, y]]
-
-
-def item_bounds(item, width, height):
-    points = item_trace(item)
-    xs, ys = zip(*points)
-    return [min(xs) / width, min(ys) / height, max(xs) / width, max(ys) / height]
-
-
 def plan_primitive_waves(scene, agents, max_waves=72):
+    """Split the densest spatial axis by work, then batch in stable paint order."""
     scene = compile_spatial(scene)
-    if not 2 <= agents <= 30:
-        raise ValueError('agents must be 2..30')
+    if not 2 <= agents <= 30 or max_waves < 1:
+        raise ValueError('agents must be 2..30 and max_waves must be positive')
     width, height = scene['width'], scene['height']
-    columns = min(agents, math.ceil(math.sqrt(agents * width / height)))
-    rows = math.ceil(agents / columns)
-    lanes = [[] for _ in range(agents)]
-    boxes = [item_bounds(item, width, height) for item in scene['items']]
-    for index, bounds in enumerate(boxes):
-        center_x = (bounds[0] + bounds[2]) / 2
-        center_y = (bounds[1] + bounds[3]) / 2
-        column = max(0, min(columns - 1, int(center_x * columns)))
-        row = max(0, min(rows - 1, int(center_y * rows)))
-        lanes[min(agents - 1, row * columns + column)].append(index)
-    count = min(max_waves, max(map(len, lanes)))
+    items = scene['items']
+    boxes, centers, traces, costs = [], [], [], []
+    for item in items:
+        box = item_bounds(item, width, height)
+        boxes.append(box)
+        centers.append(((box[0]+box[2])*width/2, (box[1]+box[3])*height/2))
+        route = item_trace(item)
+        length = sum(math.dist(a,b) for a,b in zip(route,route[1:]))
+        traces.append([[x/width, y/height] for x,y in route])
+        costs.append(1 + .65*('gradient' in item) + 3*(item['kind']=='text') +
+                     .12*len(item.get('points',())) + min(2,length/math.hypot(width,height)*3))
+    order = scene.get('stack_order', range(len(items)))
+    rank = {i:n for n,i in enumerate(order)}
+
+    def split_region(region, count):
+        if count == 1:
+            return [sorted(region, key=rank.get)]
+        axis = max(range(2), key=lambda a: max(centers[i][a] for i in region) -
+                   min(centers[i][a] for i in region))
+        region.sort(key=lambda i: centers[i][axis])
+        left = count//2
+        goal = sum(costs[i] for i in region)*left/count
+        prefix = [0.]
+        for i in region:
+            prefix.append(prefix[-1]+costs[i])
+        cut = min(range(left, len(region)-(count-left)+1), key=lambda n: abs(prefix[n]-goal))
+        return split_region(region[:cut],left)+split_region(region[cut:],count-left)
+
+    lanes = split_region(list(order), min(len(items),agents))
+    # Keep enough motion per commit to see short paths; avoid 1 redraw per trivial part.
+    count = min(max_waves, max(map(len,lanes)), max(1, math.ceil(len(items)/len(lanes)/1.65)))
     waves = []
     for step in range(count):
         jobs = []
-        for agent, lane in enumerate(lanes):
-            start, stop = step * len(lane) // count, (step + 1) * len(lane) // count
-            indices = lane[start:stop]
+        for agent,lane in enumerate(lanes):
+            indices = lane[step*len(lane)//count:(step+1)*len(lane)//count]
             if not indices:
                 continue
-            # Show the actual geometry of the current primitive under the cursor.
-            index = indices[-1]
-            trace = [[x / width, y / height] for x, y in item_trace(scene['items'][index])]
-            jobs.append({'agent': agent, 'indices': indices, 'bounds': boxes[index], 'trace': trace})
+            strokes = [traces[i] for i in indices]
+            bounds = [fn(boxes[i][axis] for i in indices) for axis,fn in enumerate((min,min,max,max))]
+            jobs.append(dict(agent=agent, indices=indices, bounds=bounds, strokes=strokes,
+                             trace=strokes[0], cost=round(sum(costs[i] for i in indices),3)))
         waves.append(jobs)
     return waves
 
 
-def initialize_scene(client, scene, key):
-    return client.execute_jsx(installation_script(scene, key))
+def initialize_scene(client, scene, key, *, fresh=False, locked=False):
+    """Only explicitly fresh jobs may replace a damaged, still-empty palette document."""
+    palette = fresh and any(item.get('gradient') for item in scene['items'])
+    if not palette:
+        return client.execute_jsx(installation_script(scene, key))
+    failures = []
+    try:
+        for attempt in range(3):
+            result = client.execute_jsx(installation_script(scene, key, reserve=True, failures=failures))
+            if not result.startswith('PALETTE|'):
+                if not result.startswith('cached|'):
+                    raise RuntimeError(result)
+                return result
+            failures.append(result)
+            logging.warning('Blank palette attempt %d: %s', attempt + 1, result)
+            # Ignore earlier PARMs and errors reported by remove() itself.
+            terminal, _, rest = result.partition('; cleanup=')
+            cleanup = rest.partition('; prior=')[0]
+            parm = re.search(r'\b(?:1346458189|PARM)\b', terminal, re.I)
+            exhausted = re.search(r'Gradient setup .+ setStops attempt 3 line \d+: ', terminal)
+            isolated = cleanup == 'removed' or cleanup.startswith('failed:')
+            if not (parm and exhausted and isolated and attempt < 2):
+                raise IllustratorError('; '.join(failures), code='ILLUSTRATOR_PARM' if parm else 'ILLUSTRATOR_JSX_FAILED')
+            if locked:
+                client.release_active_document()
+            client.create_document(scene['width'], scene['height'])
+            if locked:
+                client.lock_active_document()
+    finally:
+        if failures and client.available:
+            # References are recorded synchronously before the first drawing wave.
+            closed = client.execute_jsx(r"""(function(k){
+                var pending=$.global[k], notes=[];
+                if(!pending)throw Error('Missing blank palette ownership');
+                while(pending.length){
+                    var d=pending[pending.length-1];
+                    if(d.pageItems.length)throw Error('Refusing to discard nonempty document');
+                    for(var n=0;n<2;n++){
+                        try { d.close(SaveOptions.DONOTSAVECHANGES); break; }
+                        catch(e){
+                            if(!/1346458189|\bPARM\b/i.test(String(e)))throw e;
+                            notes.push(String(e));
+                            var open=false;
+                            for(var i=0;i<app.documents.length;i++)if(app.documents[i]===d)open=true;
+                            if(!open)break;
+                            if(n || d.pageItems.length)throw Error(notes.join(' | '));
+                            $.gc();
+                        }
+                    }
+                    pending.pop();
+                }
+                delete $.global[k];
+                return notes.join(' | ');
+            })(KEY);""".replace('KEY',jsx_literal(key+'FailedPalettes')),owned_document=False)
+            if closed:
+                logging.warning('Blank palette close recovered: %s', closed)
 
 
-def prepare_arrow(item):
-    if item['kind']!='arrow':
-        return item
-    options=item.get('arrowheads',{})
-    backend=item.get('arrow_backend','auto')
-    triangular=all(n in (0,7) for n in (options.get('start',0),options.get('end',7)))
-    sized=any(k.endswith(('_width','_length')) for k in options)
-    attempt=backend=='native' or (backend=='auto' and not sized and (not triangular or bool(item.get('dash'))))
-    result=dict(item,attempt_native=attempt)
-    if backend!='native':
-        result['geometry']=artwork_arrow(item)
-    return result
+def finish_scene(client, key):
+    result=client.execute_jsx('$.global['+jsx_literal(key)+'].finish();')
+    if not result.startswith('finished|'):
+        raise RuntimeError(result)
+    return dict(zip(('masks','document_gradients'), map(int,result.split('|')[1:])))
 
 
-def installation_script(scene, key):
+def installation_script(scene, key, *, reserve=False, failures=()):
     scene = dict(compile_spatial(scene), arrow_library=(ROOT/'src/illustrator/assets/arrow-styles.ai').as_posix())
+    scene = {k:v for k,v in scene.items() if k in ('items','width','height','stack_order','arrow_library')}
     scene['items']=[prepare_arrow(o) for o in scene['items']]
+    scene['items'] = [dict(o, block_align=text_alignment(o)[0]) if o['kind']=='text' else o
+                      for o in scene['items']]
     # Keep the scene and renderer in one ExtendScript closure for the entire run.
     setup = '(function(){' + INITIALIZE + '\n' + NATIVE_TEXT + '\n'
     setup += '\n'.join(t.read_text(encoding='utf-8') for t in (ARROW_TEMPLATE,ARROW_PATH,TEMPLATE))
     setup += '\nvar scene=' + jsx_literal(scene) + ', key=' + jsx_literal(key) + ';\n'
+    setup += 'var reserved=null, notice=' + jsx_literal('; '.join(failures)) + ';'
+    if reserve:
+        setup += '''
+        var owner=app.activeDocument;
+        if(owner.pageItems.length)throw Error('Palette preparation requires a new blank document');
+        reserved={};
+        $.global[key]={swatches:reserved,textRecovery:[]};
+        var palette=renderArtwork({items:scene.items,session_key:key,palette_only:true});
+        if(palette.indexOf('OK|')!==0){
+            if(app.activeDocument!==owner || owner.pageItems.length)throw Error(palette);
+            var failed=key+'FailedPalettes';
+            if(!$.global[failed])$.global[failed]=[];
+            $.global[failed].push(owner);
+            return 'PALETTE|'+palette;
+        }
+        if(palette.length>3)notice+=palette.substr(3);
+        '''
     return setup + '''
         initializeSwarm(scene,key);
+        $.gc();
         var state=$.global[key]; state.total=0; state.texts=0;
+        if(reserved)state.swatches=reserved;
         installNativeArrowTemplates(scene,state,key);
         state.draw=function(indices){
+            $.gc();
             var items=[], texts=state.texts;
             for(var i=0;i<indices.length;i++){
                 var index=indices[i], item=scene.items[index];
@@ -274,7 +229,10 @@ def installation_script(scene, key):
             var total=state.total+items.length;
             var result=renderArtwork({items:items,session_key:key,defer_redraw:true,
                 defer_validation:true,expected_total:total,expected_text_total:texts});
-            if(result.indexOf('OK|')===0){state.total=total;state.texts=texts;}
+            if(result.indexOf('OK|')===0){
+                if(notice){result+=' Palette preparation: '+notice; notice='';}
+                state.total=total;state.texts=texts;
+            }
             return result;
         };
         return 'cached|'+scene.items.length;
@@ -313,8 +271,9 @@ def verify_scene(client, scene):
     arrows = {item['id']: prepare_arrow(item) for item in scene['items'] if item['kind']=='arrow'}
     basic_shapes = {'SCI_PATH_' + item['id']: 8 if item.get('radius') and item['kind']=='rect' else 4
                     for item in scene['items'] if item['kind'] in ('rect','ellipse')}
+    clips = {'SCI_PATH_'+i['id']:True for i in scene['items'] if i.get('clipping')}
     compounds = ['SCI_PATH_' + item['id'] for item in scene['items'] if 'hole' in item]
-    script = '''(function(expected,gradients,arrows,basicShapes,compounds){
+    script = '''(function(expected,gradients,arrows,basicShapes,compounds,clips){
         NATIVE_TEXT
         var doc=app.activeDocument, seen={}, leaves=0, heads={}, nativeCount=0, geometryCount=0, backends=[];
         var board=doc.artboards[0].artboardRect;
@@ -358,7 +317,7 @@ def verify_scene(client, scene):
                 if(item.typename!==kind) throw Error('Expected '+kind+': '+item.name);
             }
             if(basicShapes.hasOwnProperty(item.name) &&
-               (!item.editable || !item.closed || item.clipping || item.pathPoints.length!==basicShapes[item.name]))
+               (!item.editable || !item.closed || item.clipping!==!!clips[item.name] || item.pathPoints.length!==basicShapes[item.name]))
                 throw Error('Incomplete basic shape: '+item.name);
             if(gradients.hasOwnProperty(item.name)){
                 var spec=gradients[item.name], paint=item.fillColor, stops=spec.stops;
@@ -396,17 +355,17 @@ def verify_scene(client, scene):
         var count=0; for(var name in expected){if(expected.hasOwnProperty(name)) count++;}
         if(count!==leaves) throw new Error('Missing primitive');
         return 'verified|'+leaves+'|'+nativeCount+'|'+geometryCount+'|'+doc.pathItems.length+'|'+backends.join(',');
-    })'''.replace('NATIVE_TEXT',NATIVE_TEXT) + '(' + ','.join(map(jsx_literal, (expected,gradients,arrows,basic_shapes,compounds))) + ');'
+    })'''.replace('NATIVE_TEXT',NATIVE_TEXT) + '(' + ','.join(map(jsx_literal, (expected,gradients,arrows,basic_shapes,compounds,clips))) + ');'
     result = client.execute_jsx(script).split('|')
     if result[:2] != ['verified',str(len(scene['items']))]:
         raise RuntimeError(result)
 
-    if scene.get('occlusions') or arrows or any(item['kind']=='path' or item.get('group') for item in scene['items']):
+    if scene.get('occlusions') or arrows or any(item['kind']=='path' or group_path(item) for item in scene['items']):
         objects = []
         for item in scene['items']:
             prefix = 'SCI_TEXT_' if item['kind']=='text' else 'SCI_PATH_'
             objects.append(dict(id=item['id'], name=prefix+item['id'], layer=item['layer'],
-                                group=item.get('group'), points=item.get('points'), handles=item.get('handles'),
+                                group_path=group_path(item), clipping=item.get('clipping',False), points=item.get('points'), handles=item.get('handles'),
                                 hole=item.get('hole'), closed=bool(item.get('closed')),
                                 geometry=arrows.get(item['id'],{}).get('geometry')))
         verifier = (ROOT/'src/illustrator/jsx/verify_occlusion.jsx').read_text(encoding='utf-8-sig')
@@ -420,11 +379,11 @@ def verify_scene(client, scene):
                                 (pair.split('=',1) for pair in result[5].split(',') if pair)})
 
 
-def write_commands(scene, path, agents, duration):
+def write_commands(scene, path, agents, duration, waves=None):
     """Emit a standalone JSX command file for app.DoJavaScriptFile(path)."""
-    waves = plan_primitive_waves(scene, agents)
+    waves = waves or plan_primitive_waves(scene, agents)
     key = 'SCI_SWARM_COMMANDS'
-    parts = ['// Native Illustrator primitive reconstruction. Generated from a visual reference.',
+    parts = ['// Native Illustrator primitive reconstruction. Native Artwork replay.',
              '// Run with Illustrator.Application.DoJavaScriptFile using an absolute path.',
              '(function(){',
              f"app.documents.add(DocumentColorSpace.RGB,{scene['width']},{scene['height']});",
@@ -434,6 +393,6 @@ def write_commands(scene, path, agents, duration):
         parts.append(f'result=$.global[{jsx_literal(key)}].draw({jsx_literal(indices)});')
         parts.append("if(result.indexOf('OK|')!==0) throw new Error(result);")
         parts.append(f'$.sleep({round(duration * 1000 / len(waves))});')
-    parts.extend([f'$.global[{jsx_literal(key)}].releaseArrows();',
+    parts.extend([f'$.global[{jsx_literal(key)}].finish();',
                   f'delete $.global[{jsx_literal(key)}];', 'return result;', '})();'])
     path.write_text('\n'.join(parts), encoding='utf-8')

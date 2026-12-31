@@ -55,6 +55,8 @@ class SwarmOverlay:
         self.jobs = []
         self.origins = {}
         self.positions = {}
+        self.samples = {}
+        self.wave = None
         self.wave_start = time.perf_counter()
         self.wave_seconds = 1
         self.completed = self.total = 0
@@ -67,6 +69,7 @@ class SwarmOverlay:
 
     def setup_window(self):
         import tkinter as tk
+        import pywintypes  # Bind the environment DLL before win32api.
         import win32api
         import win32gui
         self.win32api, self.win32gui = win32api, win32gui
@@ -182,6 +185,8 @@ class SwarmOverlay:
                 self.measured_window = event.get('frame')
             elif kind == 'wave':
                 self.jobs = event['jobs']
+                self.wave = event['wave']
+                self.samples[self.wave] = dict(frames=0, visible_frames=0, visited=[])
                 self.origins = dict(self.positions)
                 self.wave_start = time.perf_counter()
                 self.wave_seconds = max(.1, event['seconds'])
@@ -200,13 +205,32 @@ class SwarmOverlay:
     def draw_cursor(self, job, now):
         elapsed = now - self.wave_start
         progress = min(1, max(0, elapsed / self.wave_seconds))
-        self._draw_stroke(job, min(1, progress / .2), min(1, max(0, (progress - .2) / .8)))
+        self._draw_stroke(job, min(1, progress / .2), min(1, max(0, (progress - .2) / .8)),
+                          wave_progress=progress)
 
-    def _draw_stroke(self, job, travel, drawing_progress, glide=0):
+    def _draw_stroke(self, job, travel, drawing_progress, glide=0, wave_progress=None):
         worker = job['agent']
         color = COLORS[worker % len(COLORS)]
         bounds = job['bounds']
+        origin = self.origins.get(worker, (.08 + (worker % 6) * .16, .06))
         trace = job.get('trace')
+        if wave_progress is not None and job.get('strokes'):
+            # Windows presents each part of a batch. Mac supplies its own travel and glide.
+            strokes = job['strokes']
+            phase = wave_progress * len(strokes)
+            index = min(len(strokes)-1, int(phase))
+            if self.wave is not None:
+                visited_ids = self.samples[self.wave]['visited']
+                if job['indices'][index] not in visited_ids:
+                    visited_ids.append(job['indices'][index])
+            if index:
+                origin = strokes[index-1][-1]
+            trace = strokes[index]
+            travel = min(1, (phase-index)/.2)
+            drawing_progress = max(0, (phase-index-.2)/.8)
+            for earlier in strokes[:index]:
+                self.canvas.create_line(*[z for xy in earlier for z in self.point(*xy)],
+                                        fill=color,width=2,tags='animation')
         if trace:
             target, visited = trace_position(trace, drawing_progress)
             if drawing_progress > 0:
@@ -214,7 +238,6 @@ class SwarmOverlay:
                 self.canvas.create_line(*coordinates, fill=color, width=2, tags='animation')
         else:
             target = perimeter(bounds, drawing_progress * .98)
-        origin = self.origins.get(worker, (.08 + (worker % 6) * .16, .06))
         smooth = travel * travel * (3 - 2 * travel)
         position = (origin[0] + (target[0] - origin[0]) * smooth,
                     origin[1] + (target[1] - origin[1]) * smooth)
@@ -282,6 +305,10 @@ class SwarmOverlay:
         self.canvas.delete('animation')
         foreground = self.win32gui.GetForegroundWindow()
         visible = self.calibrating or self.owner is None or foreground in (self.owner, self.hwnd)
+        if self.jobs and self.wave is not None:
+            sample = self.samples[self.wave]
+            sample['frames'] += 1
+            sample['visible_frames'] += int(visible)
         if visible:
             if self.rectangle:
                 for job in self.jobs:

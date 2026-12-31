@@ -50,11 +50,13 @@ flowchart TD
 
 [选择绘图入口](docs/input_modes.md) · [几何和参数](docs/artwork_geometry.md) · [科研绘图库](docs/knowledge/README.md) · [测试说明](docs/validation.md)
 
-## 最小充分对象表达 · Minimum Sufficient Object Representation
+## 语义化矢量重建 · Semantic Vector Reconstruction
 
-先弄清研究者下一步要改什么。面板的填色和描边可以交给同一条闭合路径，多行标签可以放在一个文字框里。颗粒、孔洞、投影面和引出线可能各有科学意义，需要分别保留。保持曲线连续，按遮挡关系分层和编组。复杂边界需要时可局部辅助描摹。[重复轮廓如何处理](docs/semantic_geometry.md)
+Scientific Illustrator Agent 根据参考图中各部件的科学含义、连接方式和遮挡关系，确定哪些元素应当连成一体，哪些需要独立编辑，再将它们重建为可编辑的矢量对象。
+
+**最小充分对象表达**从科研人员的编辑需求出发。一个面板的填色和描边可以用同一条闭合路径表达，多行标签可以放在一个文字框里。颗粒、孔洞、投影面和引出线如果各自承载科学含义，就应分别保留。重建时应保持曲线连续和原有的遮挡顺序，必要时可对复杂边界做局部描摹。[重复轮廓如何处理](docs/semantic_geometry.md)
+
 在[水处理装置示例](#验收保存后的图稿)中，接头与管线分层绘制。隐藏或移动接头后，两只容器之间的管线仍是一条完整的贝塞尔曲线，只有两个锚点。
-
 
 ## 案例与能力范围
 **严格矢量复刻（Strict Reconstruction）** 保留参考图的可见细节。**科研美化重绘（Scientific Redesign）** 在保留科学含义的前提下改进排版。**自主设计（Autonomous Construction）** 根据已知事实和约束构建完整图稿。三种意图均可选择两个后端，演示方式单独决定。

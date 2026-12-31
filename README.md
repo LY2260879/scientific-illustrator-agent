@@ -2,7 +2,7 @@
 
 English · [简体中文](README.zh-CN.md) · [![Release](https://img.shields.io/github/v/release/LY2260879/scientific-illustrator-agent?label=Release&color=256573)](https://github.com/LY2260879/scientific-illustrator-agent/releases/latest) [![Windows offline tests](https://github.com/LY2260879/scientific-illustrator-agent/actions/workflows/windows-offline.yml/badge.svg)](https://github.com/LY2260879/scientific-illustrator-agent/actions/workflows/windows-offline.yml)
 
-**Create editable scientific figures in Adobe Illustrator on Windows and macOS.** With semantic vector reconstruction, your agent turns a description or reference into native paths, groups and text you can revise.
+**Draw editable scientific figures in Adobe Illustrator or as standalone SVG.** In v0.6.0, both backends use the same scene descriptions, layouts and [scientific components](docs/lab_components.md). SVG runs without Adobe software.
 
 [Install](#installation) · [Draw your first figure](#first-figure) · [Try the water example](#verify-a-saved-figure) · [Prompt gallery](docs/prompts.md) · [Release notes](CHANGELOG.md)
 
@@ -26,6 +26,8 @@ flowchart TD
     B --> F[FigureSpec · layout]
     B --> G[Artwork · projections and ports]
     B --> S[SVG · validate and check declared outlines]
+    F --> T[Standalone SVG · Python]
+    G --> T
     F --> N[Native drawing]
     G --> N
     G --> W[Optional multi-cursor batches]
@@ -55,6 +57,9 @@ In the [water treatment example](#verify-a-saved-figure), the coupling sits abov
 
 
 ## Gallery and capabilities
+**Strict Reconstruction** preserves visible reference details. **Scientific Redesign** improves layout and readability while retaining the science. **Autonomous Construction** builds a new figure from supplied facts and constraints. Each intent can use either backend. Choose a presentation separately.
+
+Build instruments, reactors and fluid lines with reusable ports. Combine Bézier paths, gradient fills, transparency, clipping and grouped objects with editable formulas and scientific scripts. The shared camera projects supported solids into 2D vector artwork. It does not provide general 3D modelling. [Backend guide](docs/svg_backend.md) · [Release notes](RELEASE_NOTES.md)
 
 | Task | Example | Scope |
 | --- | --- | --- |
@@ -108,8 +113,15 @@ After the background appears, a hand traces the prism one contour at a time. Ill
 For research figures, record sources and AI contributions, verify permissions and have the scientist check the content and journal policy.
 
 ## Installation
+**Standalone SVG** · Extract `scientific-illustrator-agent-v0.6.0.zip` and open its Skill directory. With Python 3.9+, run the command below for an editable water-treatment diagram. Artwork needs only the standard library. FigureSpec also needs `pydantic>=1.10,<3`. Skip the Illustrator setup for SVG.
 
-**macOS** · Follow the [Mac setup and tests](docs/macos.md) in a checkout containing the AppleScript bridge. The original v0.5.0 archive predates this bridge. See [compatibility and test scope](macos_compatibility_report.md).
+```sh
+python -S examples/render_artwork.py examples/specs/component_process.json --backend svg --output outputs/water.svg
+```
+
+**Adobe Illustrator Native Backend** remains the default. Use `--backend illustrator` for native objects and single-frame formula editing. Illustrator can split styled SVG labels on import.
+
+**macOS** · Follow the [Mac setup guide](docs/macos.md) for the AppleScript bridge and permissions.
 
 **Windows** · Use Windows 10/11, a licensed local Illustrator with first launch complete, and Python 3.9+. The original Windows desktop checks used Illustrator 2022 (26.3.1) and Python 3.9.13. The Windows offline test matrix covers Python 3.9 and 3.12. Other Windows Illustrator versions, including 2020, remain unverified.
 
@@ -119,7 +131,7 @@ For research figures, record sources and AI contributions, verify permissions an
 
 A remote chat alone cannot control your desktop. For a manual installation, put the whole extracted folder in your host’s Skill directory, for example `~/.agents/skills/scientific-illustrator-agent/` for Codex. Reload the host if needed. Keep one active copy. Compare the version in [SKILL.md](SKILL.md) with [pyproject.toml](pyproject.toml).
 
-**Without an agent**, [download the current source ZIP](https://github.com/LY2260879/scientific-illustrator-agent/archive/refs/heads/main.zip) and extract it. The [v0.5.0 release](https://github.com/LY2260879/scientific-illustrator-agent/releases/tag/v0.5.0) also runs the renderer. Its original ZIP predates the [water plan](docs/examples/water.plan.json). Use the current tree for the complete tutorial.
+**Without an agent**, use the complete Skill ZIP or [download the source tree](https://github.com/LY2260879/scientific-illustrator-agent/archive/refs/heads/main.zip). The wheel contains only the Python library and its runtime assets.
 
 On Windows, open PowerShell in the folder containing `SKILL.md` and `requirements.txt`. Run each line in order and stop on errors. Create the environment once. In a new terminal, set `$py` again from this folder.
 
@@ -174,7 +186,7 @@ $ai = 'outputs/water/artwork.ai'
 
 ## Roadmap and contributions
 
-Next priorities include evaluation on unfamiliar figures, complex contours and visual difference checks. General in-place editing of arbitrary AI documents, full automatic visual review, MCP and general PDF/SVG export remain outside this workflow. [Architecture and roadmap](docs/design_architecture.md) · [Capability audit](docs/capability_audit.md)
+Next priorities include evaluation on unfamiliar figures, complex contours and visual difference checks. General in-place editing of arbitrary AI documents, full automatic visual review, MCP and general PDF export remain outside this workflow. [Architecture and roadmap](docs/design_architecture.md) · [Capability audit](docs/capability_audit.md)
 
 Please include OS, Python and Illustrator versions and a minimal reproducible example in issues. Remove confidential research content and credentials from shared files.
 

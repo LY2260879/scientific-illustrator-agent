@@ -10,18 +10,23 @@ on:
 permissions:
   contents: read
 
+env:
+  ILLUSTRATOR_INTEGRATION: '0'
+  PYTHONUTF8: '1'
+
 jobs:
   offline:
-    name: Python ${{ matrix.python-version }}
-    runs-on: windows-latest
-    timeout-minutes: 10
+    name: ${{ matrix.os }} / Python ${{ matrix.python-version }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        python-version: ['3.9', '3.12']
-    env:
-      ILLUSTRATOR_INTEGRATION: '0'
-      PYTHONUTF8: '1'
+        os: [windows-latest, ubuntu-latest, macos-latest]
+        python-version: ['3.12']
+        include:
+          - os: windows-latest
+            python-version: '3.9'
     steps:
       - uses: actions/checkout@v6
         with:
@@ -29,7 +34,46 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: ${{ matrix.python-version }}
-      - name: Install dependencies
-        run: python -m pip install -r requirements.txt "pytest>=7,<9"
-      - name: Run offline regressions
-        run: python -m pytest -q
+      - name: Standalone SVG before dependency installation
+        run: python -B -S examples/backend_cases.py outputs/svg-ci
+      - name: Install test and build dependencies
+        run: |
+          python -m pip install -r requirements.txt "pytest>=7,<9"
+          python -m pip check
+      - name: Linux font coverage
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y fonts-liberation fonts-noto-cjk
+          fc-match "Liberation Sans"
+          fc-match "Noto Sans CJK SC"
+      - name: Prefer the hosted browser
+        run: python tools/ci_browser.py
+      - name: Install Chrome if missing
+        id: browser
+        if: env.SVG_TEST_BROWSER == ''
+        uses: browser-actions/setup-chrome@v1
+        with:
+          chrome-version: stable
+      - name: Require executable Chrome
+        shell: python {0}
+        env:
+          FALLBACK: ${{ steps.browser.outputs.chrome-path }}
+        run: |
+          import os, subprocess, sys
+          path = os.environ.get("SVG_TEST_BROWSER") or os.environ.get("FALLBACK", "")
+          subprocess.run([sys.executable, "tools/ci_browser.py", path], check=True)
+      - name: Windows offline regressions including real browser pixels
+        if: runner.os == 'Windows'
+        run: python -m pytest -q -rs
+      - name: Portable geometry, text, browser and boundary checks
+        if: runner.os != 'Windows'
+        run: python -m pytest -q -rs tests/test_svg_backend.py tests/test_backend_pixels.py tests/test_text_contract.py tests/test_candidate_final.py
+      - name: Build, install and verify both distributions
+        run: |
+          python tools/build_candidate.py dist
+          python tools/check_candidate.py dist
+          python -m pip wheel --no-deps --wheel-dir dist .
+          python -m pip install --no-index --no-deps --find-links dist scientific-illustrator-agent
+          python -I -c "from renderer.svg_renderer import render_artwork_svg; from importlib.resources import files; assert files('illustrator').joinpath('jsx/artwork.jsx').is_file()"
+          python -m pip check

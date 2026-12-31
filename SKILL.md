@@ -1,17 +1,46 @@
 ---
 name: scientific-illustrator-agent
-description: Create and verify editable scientific diagrams in Adobe Illustrator on Windows or macOS via local Python and ExtendScript. Use for reference reconstruction, projected vessels, particle arrays and lattices, connected equipment, native labels and arrows, and multi-cursor demonstrations.
+description: Create and verify editable scientific diagrams with standalone SVG or Adobe Illustrator on Windows or macOS via local Python and ExtendScript. Use for reference reconstruction, projected vessels, particle arrays and lattices, connected equipment, native labels and arrows, and multi-cursor demonstrations.
 ---
 
 # Scientific Illustrator Agent
 
-Version 0.5.0. Resolve relative paths against this skill directory. Native rendering uses the bundled Python CLI and local desktop Illustrator. Windows selects COM and macOS selects AppleScript by platform.
+Version 0.6.0. Resolve relative paths against this skill directory. Native rendering uses the bundled Python CLI and local desktop Illustrator. Windows selects COM and macOS selects AppleScript by platform.
 
 ## Prepare
 
-Use Python 3.9+ with the project's dependencies in an isolated environment. Install `requirements.txt` there if needed. Only Windows requires pywin32. Preserve existing environments. See [Mac setup](docs/macos.md) for shell commands, permissions and desktop checks.
+Choose the backend before checking desktop dependencies. For explicit SVG requests or a machine without Illustrator and no native requirement, use standalone SVG. For explicit native AI, Stroke panel presets, sequential import, Pen or Swarm, keep the existing Illustrator workflow. Report missing desktop support for a native request. Never silently substitute another format or retry a failed native drawing as SVG.
+
+**Choose native AI for single-frame editing in Illustrator.** Use `--backend illustrator` when mixed fonts, line breaks or scientific baseline shifts must remain in one Illustrator TextFrame. SVG keeps each label editable as one `text` with styled `tspan` children. Illustrator 2022 may split those spans on import or lose baseline shifts. Keep the source and render directly to AI when needed. See [text layout and verification](docs/svg_backend.md).
+
+**Standalone SVG.** Run from this directory with Python 3.9+. Artwork needs only the standard library. FigureSpec also requires the project's Pydantic dependency. Skip the Illustrator environment and connection checks below. Use the same scientific intent, source review, layout, components and editable units for both backends.
+
+```sh
+python examples/render_artwork.py examples/specs/component_process.json --backend svg --output outputs/water.svg
+python examples/render_spec.py examples/specs/pm25_workflow.json --backend svg --output outputs/workflow.svg
+```
+
+Use a fresh target. Inspect actual browser rendering, fonts, scientific shifts, stacking, paths and warnings. Keep the source for revisions. SVG validation does not issue an AI receipt. See [compatibility and testing](docs/svg_backend.md). The restricted SVG import workflow below remains separate.
+
+**Native Illustrator setup.** Use Python 3.9+ with the project's dependencies in an isolated environment. Install `requirements.txt` there if needed. Only Windows requires pywin32. Preserve existing environments. See [Mac setup](docs/macos.md) for shell commands, permissions and desktop checks.
 
 Run `python "<skill-directory>/examples/hello_illustrator.py" --connect-only` to check Illustrator. This may launch Illustrator. If macOS asks, have the user authorize the calling app under Privacy & Security → Automation. Stop if authorization is denied. This does not guarantee the window is foreground. Never terminate Illustrator or repeatedly retry a failed mutation.
+
+## Route requests
+
+Read [input modes](docs/input_modes.md). Choose FigureSpec for simple layouts, Artwork for projected or structured scenes and supported SVG import for existing vectors. Preserve semantic units and uncertainty. For a revision, keep the original and regenerate from its source into a fresh directory. Do not promise arbitrary in-place AI editing.
+
+Select Strict Reconstruction, Scientific Redesign or Autonomous Construction from the request. Preserve visible content and composition for `strict_reconstruction`, preserve meaning while refining presentation for `scientific_redraw`, or design from supported facts for `original_illustration`. Ask only when ambiguity materially changes the science or deliverable. Select input route and presentation separately. For instrument elevations, routed hoses and molecular motifs see [lab components](docs/lab_components.md).
+
+## Canvas integrity and publication
+
+Keep existing signatures and marks. In strict reconstruction neither add nor omit visible content. Never add credits, DOI, references, AI notices, watermarks, safety messages or audit annotations to artwork without explicit authorization. Keep necessary attribution, permissions and AI history in separate records. If disclosure is mandatory, explain its scope and agree on placement before modifying the canvas. For ordinary low-risk work proceed directly. Consult only the relevant guidance when a real risk or applicable rule arises.
+
+Scientists control scientific content. Preserve originals and distinguish author inputs, licensed references and agent proposals. Never invent data, citations, labels, mechanisms or causal links. Flag unclear items for author review. Protect scale, units, uncertainty and arrow direction. Do not generate or retouch primary evidence. Check attribution, permission and confidentiality before reusing material.
+
+For a specific submission, reuse or disclosure issue, consult the [journal AI policy reference](docs/journal_ai_policies.md). For publication, identify the journal, article type and affected panels. Check current official rules for the actual workflow, including layout, code and image generation. Record sources, dates, permissions and unresolved questions. Respect prohibitions and prior approval requirements. If unclear, flag for editorial confirmation. Routine drafts do not require a journal choice.
+
+When reporting AI contributions, include actual work, including upstream work on specifications or scripts. Never conceal them through vectorization, redrawing or manual edits. Separate file verification, author review of the specific version and journal policy review. Never claim author approval or journal compliance from an audit or an editable `.ai` file.
 
 ## Plan and verify formal AI deliveries
 
@@ -72,7 +101,7 @@ Preserve sources and permissions, record actual AI contributions and ask the sci
 
 ## Scope and limitations
 
-The CLI supports basic nodes, text and arrows, AI saving and PNG export. It does not call a language or vision model itself: the agent interprets the request and creates the spec. Do not claim pixel-exact reconstruction or original numerical data from a screenshot. Complex branched routing, full visual QC and MCP are not implemented in this CLI.
+FigureSpec supports basic nodes, text and arrows, native AI with PNG preview, and standalone SVG. It does not call a language or vision model itself: the agent interprets the request and creates the spec. Do not claim pixel-exact reconstruction or original numerical data from a screenshot. Complex branched routing, full visual QC and MCP are not implemented in this CLI.
 
 ## Sequential element construction（逐元素叠加）
 

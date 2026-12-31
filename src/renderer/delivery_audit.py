@@ -15,7 +15,7 @@ from PIL import Image, ImageChops
 
 from illustrator.com_client import IllustratorError, jsx_literal
 from illustrator.guarded_client import GuardedIllustratorClient
-from models.delivery_plan import CAPABILITIES, REGULAR, DeliveryPlan
+from models.delivery_plan import CAPABILITIES, REGULAR, DeliveryPlan, label_line_breaks
 from renderer.delivery_evidence import file_hash, read_json, verify_reuse_evidence
 from renderer.delivery_geometry import (NativeShape, contour_warning, fused_candidates,
                                         opaque_gradient_clearance, overlap_candidates, primitive_signature,
@@ -39,10 +39,6 @@ def report_status(issues):
 
 def issue(code, severity, part=None, **evidence):
     return {'code': code, 'severity': severity, 'part': part, 'evidence': evidence}
-
-
-def _label_line_breaks(text):
-    return text.replace('\r\n', '\n').replace('\r', '\n') if isinstance(text, str) else text
 
 
 def _map_parts(plan, rows):
@@ -83,7 +79,7 @@ def _map_parts(plan, rows):
                 issues.append(issue('PROTECTED_FEATURE_UNRESOLVED', FAILED, part.key, feature=feature))
                 continue
             leaf = matches[0]
-            if 'text' in feature and _label_line_breaks(leaf.get('text')) != _label_line_breaks(feature['text']):
+            if 'text' in feature and label_line_breaks(leaf.get('text')) != label_line_breaks(feature['text']):
                 issues.append(issue('PROTECTED_TEXT_CHANGED', FAILED, part.key, feature=feature))
             if 'fill' in feature:
                 actual = {p['fill'] for p in leaf.get('paths', [])} | {leaf.get('fill')}
@@ -189,6 +185,30 @@ def analyze(plan, native, plan_folder, execution=None):
                 continue
             probes.append(dict(id=f'{key}:{operation}', part=key, operation=operation,
                                targets=_ids(targets), witnesses=witnesses if operation in ('move','scale') else []))
+    # Assemblies are aggregate checks, never a second owner for the same leaves.
+    if plan.assembly_probes:
+        children = defaultdict(list)
+        for row in rows:
+            children[row['parent']].append(row)
+
+        def leaf_ids(group):
+            for node in children[group['id']]:
+                if node['kind'] == 'GroupItem':
+                    yield from leaf_ids(node)
+                else:
+                    yield node['id']
+
+        for entity, operations in plan.assembly_probes:
+            name = 'SCI_GROUP_' + entity
+            found = [row for row in rows if row['name'] == name]
+            expected = {leaf['id'] for p in plan.parts if p.entity_id == entity for leaf in parts[p.key]}
+            if (len(found) != 1 or found[0]['parent'] is not None or found[0]['kind'] != 'GroupItem'
+                    or not found[0]['editable'] or not expected or set(leaf_ids(found[0])) != expected):
+                issues.append(issue('ASSEMBLY_UNRESOLVED', FAILED, entity, name=name, matches=len(found)))
+                continue
+            for operation in operations:
+                probes.append(dict(id=f'assembly:{entity}:{operation}', part=entity, operation=operation,
+                                   targets=_ids(found), witnesses=_ids([r for r in children[None] if r != found[0]])))
     shapes = [NativeShape(row) for row in rows if row.get('paths')]
     by_owner = defaultdict(list)
     for shape in shapes:
@@ -280,15 +300,39 @@ def finish_probes(probes, pending, observations):
     return issues
 
 
+TEXT_EDIT_JSX = PROBE_JSX.with_name('scientific_text.jsx')
+
+
 class DesktopProbe:
-    def __init__(self, ai, folder, evidence_dir=None):
+    def __init__(self, ai, folder, evidence_dir=None, *, disposable=False):
+        self.disposable = disposable
         self.key = 'SCI_DELIVERY_' + uuid4().hex
         self.ai, self.folder = ai, folder
         self.client = GuardedIllustratorClient(timeout=90)
-        self.script = PROBE_JSX.read_text(encoding='utf-8')
+        self.script = PROBE_JSX.read_text(encoding='utf-8').replace(
+            '/* SCIENTIFIC_TEXT_HELPERS */', TEXT_EDIT_JSX.read_text(encoding='utf-8'))
         self.evidence_dir = evidence_dir
 
-    def run(self, action, **extra):
+    def run(self, action, *, cancel=None, expected_hash=None, **extra):
+        # Only opening a disposable copy is replayable, never an edit or a drawing.
+        if action != 'open':
+            return self._once(action, **extra)
+        digest = expected_hash or file_hash(self.ai)
+        try:
+            return self._once('open', **extra)
+        except IllustratorError as failure:
+            if failure.code != 'ILLUSTRATOR_PARM' or not self.client.available:
+                raise
+            self._once('close')
+            if cancel is not None and cancel():
+                raise InterruptedError('Delivery cancelled before inspection retry')
+            if file_hash(self.ai) != digest:
+                raise ValueError('Inspection copy changed')
+            native = self._once('open', **extra)
+            native['inspection_retry'] = str(failure)
+            return native
+
+    def _once(self, action, **extra):
         output = self.folder/f'{action}.json'
         data = dict(key=self.key, action=action, ai=self.ai.as_posix(), output=output.as_posix(), **extra)
         result = self.client.execute_jsx(self.script+'('+jsx_literal(data)+');', owned_document=False)
@@ -301,7 +345,52 @@ class DesktopProbe:
             result['desktop_probe'] = self.client.desktop_probe
         return result
 
-    def observations(self, probes):
+    def _test_batch(self, requests, native, expected_hash, cancel, events):
+        """Resume once from a failed text probe on a clean, identical inspection copy."""
+        rows = self.run('test', probes=requests)
+        if not rows or rows[-1].get('host_code') != 1346458189:
+            return rows
+        index = len(rows) - 1
+        first = rows[-1]
+        if (index >= len(requests) or first.get('passed') is not False or
+                requests[index]['operation'] != 'edit_text' or
+                any((row['id'], row['operation']) != (req['id'], req['operation'])
+                    for row, req in zip(rows, requests))):
+            raise ValueError('Invalid interrupted probe sequence')
+        event = dict(first=first, retries=0, status='aborted', copy_sha256=expected_hash)
+        events.append(event)
+        if not self.client.available:
+            return rows
+        self.run('close')
+
+        def check_copy():
+            if cancel is not None and cancel():
+                raise InterruptedError('Delivery cancelled before probe recovery')
+            if file_hash(self.ai) != expected_hash:
+                raise ValueError('Inspection copy changed')
+
+        def identity(data):
+            return [(r['id'], r['parent'], r['kind'], r['name'], r.get('text'), r['editable'])
+                    for r in data['rows']]
+
+        check_copy()
+        reopened = self._once('open')
+        if not native['rows'] or identity(native) != identity(reopened):
+            raise ValueError('Probe targets changed after reopen')
+        check_copy()
+        event['reopened_verified'] = True
+        event['retries'] = 1
+        event['status'] = 'failed'
+        tail = self.run('test', probes=requests[index:])
+        if tail:
+            final = tail[0]
+            event['final'] = final
+            if (final['id'] == first['id'] and final['operation'] == 'edit_text' and
+                    final.get('passed') is True and final.get('restored') is True):
+                event['status'] = 'recovered'
+        return rows[:index] + tail
+
+    def observations(self, probes, *, native=None, expected_hash=None, cancel=None, events=None):
         requests, pictures = [], {}
         for i, probe in enumerate(probes):
             request = dict(probe)
@@ -310,7 +399,10 @@ class DesktopProbe:
                 request['images'] = [p.as_posix() for p in paths]
                 pictures[probe['id']] = paths
             requests.append(request)
-        results = self.run('test', probes=requests)
+        if not self.disposable or native is None or expected_hash is None or events is None:
+            results = self.run('test', probes=requests)
+        else:
+            results = self._test_batch(requests, native, expected_hash, cancel, events)
         for result in results:
             if result['id'] not in pictures or not result['passed']:
                 continue
@@ -399,8 +491,65 @@ def _run_native_findings(run,native):
         rows[row['name']].append(row)
         parents[row['id']] = row['parent']
     findings = []
+    by_id = {row['id']:row for row in native['rows']}
+    if run.get('native_features'):
+        wrappers = [r['name'] for r in native['rows'] if r['kind']=='GroupItem' and r['name'].startswith('SWARM_SLOT')]
+        if wrappers:
+            findings.append(issue('UNRELEASED_SWARM_SLOTS', FAILED, count=len(wrappers)))
+    for name,spec in run.get('native_features',{}).items():
+        matches=rows[name]
+        valid=len(matches)==1
+        if valid:
+            row=matches[0]
+            parent=by_id.get(row['parent'])
+            if spec.get('clipping'):
+                valid = bool(parent and parent.get('clipped') and row.get('paths') and row['paths'][0]['clipping'])
+            if 'groups' in spec:
+                if parent and parent['name'].startswith('SCI_ARROW_'):
+                    parent=by_id.get(parent['parent'])
+                for group in reversed(spec['groups']):
+                    if not parent or parent['name']!='SCI_GROUP_'+group:
+                        valid=False
+                        break
+                    parent=by_id.get(parent['parent'])
+            if 'runs' in spec:
+                expected_fonts = {i: span['font'] for span in spec['runs'] if 'font' in span
+                                  for i in range(span['start'], span['start'] + span['length'])}
+                for i, face in expected_fonts.items():
+                    if i >= len(row.get('styles', [])) or row['styles'][i][0] != face:
+                        valid = False
+                actual = {i: (dy, size) for i, dy, size in row.get('scripted', [])}
+                styles = {}
+                for span in spec['runs']:
+                    for i in range(span['start'], span['start'] + span['length']):
+                        styles.setdefault(i, {}).update(span)
+                for i, style in styles.items():
+                    dy, size = actual.get(i, (0, None))
+                    if 'shift' in style and abs(dy - style['shift']) > .02:
+                        valid = False
+                    if style.get('shift') and 'size' in style and (size is None or abs(size-style['size']) > .02):
+                        valid = False
+            if 'port_refs' in spec and not row.get('paths'):
+                valid=False
+            elif 'port_refs' in spec:
+                path=row['paths'][0]
+                anchors=spec['anchors']
+                handles=spec['handles'] or [{} for _ in anchors]
+                if path['closed'] or len(path['nodes'])!=len(anchors):
+                    valid=False
+                for (point,left,right),anchor,pair in zip(path['nodes'],anchors,handles):
+                    if max(dist(point,anchor),dist(left,pair.get('left',anchor)),dist(right,pair.get('right',anchor)))>.02:
+                        valid=False
+        if not valid:
+            findings.append(issue('NATIVE_FEATURE_CHANGED',FAILED,native_name=name))
     for name,font in run.get('fonts',{}).items():
         matches = rows[name]
+        if len(matches) == 1 and matches[0].get('styles'):
+            runs = run.get('native_features', {}).get(name, {}).get('runs', [])
+            covered = {i for r in runs if 'font' in r for i in range(r['start'], r['start']+r['length'])}
+            if any(s[0] != font for i, s in enumerate(matches[0]['styles']) if i not in covered):
+                findings.append(issue('EXPECTED_NATIVE_FONT_CHANGED',REVIEW,native_name=name,expected=font))
+            continue
         if len(matches)!=1 or matches[0]['kind']!='TextFrame':
             findings.append(issue('EXPECTED_NATIVE_TEXT_MISSING',FAILED,native_name=name))
         elif not matches[0].get('font_readback_error') and matches[0].get('font')!=font:
@@ -478,6 +627,8 @@ def verify_delivery(ai, plan_path, *, report_path=None, runtime_entry=None, exec
     try:
         plan = DeliveryPlan.parse(read_json(plan_path))
         report['entry'] = plan.entry
+        if plan.intent:
+            report['intent'] = plan.intent
         if runtime_entry and runtime_entry != plan.entry:
             raise ValueError('Plan entry disagrees with verified construction route')
     except (ValueError, OSError, TypeError) as exc:
@@ -491,11 +642,17 @@ def verify_delivery(ai, plan_path, *, report_path=None, runtime_entry=None, exec
             if file_hash(clone) != source_hash:
                 report['issues'].append(issue('AI_CHANGED_DURING_COPY', FAILED))
             else:
-                probe = DesktopProbe(clone, folder, evidence_dir)
+                probe = DesktopProbe(clone, folder, evidence_dir, disposable=True)
                 try:
                     with probe.client:
                         try:
-                            native = probe.run('open')
+                            features = (run or {}).get('native_features', {})
+                            styled = [name for name, spec in features.items()
+                                      if any('font' in r for r in spec.get('runs', []))]
+                            native = probe.run('open', cancel=cancel, expected_hash=source_hash,
+                                               text_styles={name: True for name in styled})
+                            if native.get('inspection_retry'):
+                                report['inspection_retry'] = native['inspection_retry']
                             report['native'] = native
                             report['issues'].extend(_run_native_findings(run,native))
                             mapping, orphans, strategies, issues, requests, pending = analyze(plan, native, plan_path.parent, execution)
@@ -504,7 +661,10 @@ def verify_delivery(ai, plan_path, *, report_path=None, runtime_entry=None, exec
                                 native_leaves=sum(row['kind']!='GroupItem' for row in native['rows']),
                                 mapped_leaves=len({leaf for m in mapping.values() for leaf in m['leaves']}))
                             report['issues'].extend(issues)
-                            report['probe_results'] = probe.observations(requests)
+                            report['probe_retries'] = []
+                            report['probe_results'] = probe.observations(
+                                requests, native=native, expected_hash=source_hash, cancel=cancel,
+                                events=report['probe_retries'])
                             report['issues'].extend(finish_probes(requests, pending, report['probe_results']))
                         finally:
                             if probe.client.available:
@@ -547,6 +707,8 @@ def check_receipt(ai, plan_path, report_path=None):
     if (report['audit_version']!=AUDIT_VERSION or report['entry']!=plan.entry or
             report['rules_version'] not in (RULES_VERSION,EXECUTION_RULES_VERSION)):
         raise ValueError('Incompatible delivery receipt version or entry')
+    if report.get('intent') != plan.intent:
+        raise ValueError('Drawing intent mismatch')
     if report['status'] != PASSED or report['issues'] or report['unmapped']:
         raise ValueError(f"Delivery has not passed: {report['status']}")
     try:

@@ -33,7 +33,7 @@
                     clearInk();
                     result=state.draw([index]);
                     if(result.indexOf('OK|')!==0)throw Error(result);
-                }else if(frame.phase==='draw'){
+                }else if(width && frame.phase==='draw'){
                     if(frame.begin){
                         fixed=[xy(frame.vertices[0])];
                         ink=state.slots[index].pathItems.add();inks.push(ink);

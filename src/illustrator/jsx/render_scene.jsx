@@ -44,7 +44,11 @@ function renderScene(scene) {
             count++;
             return t;
         }
-        var edgeLayer = layer("SCI_EDGES");
+        // Only the owned, newly created FigureSpec document may reuse its blank layer.
+        var seed = scene.fresh_document && doc.layers.length === 1 && !doc.pageItems.length &&
+                   !doc.layers[0].layers.length ? doc.layers[0] : null;
+        var edgeLayer = seed || layer("SCI_EDGES");
+        if (seed) seed.name = "SCI_EDGES";
         for (var i = 0; i < scene.edges.length; i++) {
             var edge = scene.edges[i], points = edge.points, style = edge.style;
             checkpoint("edge " + edge.id);

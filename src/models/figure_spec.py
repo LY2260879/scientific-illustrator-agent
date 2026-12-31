@@ -13,6 +13,15 @@ except ImportError:
 class SpecModel(BaseModel):
     """Reject misspelled options and non-finite geometry before touching Illustrator."""
 
+    @validator("*", pre=True)
+    def check_boolean(cls, value, field):
+        # Pydantic v1 otherwise turns True into 1.0 or a label such as "True".
+        if type(value) is bool and field.type_ is not bool:
+            raise ValueError("Boolean value in a non-boolean field")
+        if field.type_ is bool and type(value) is not bool:
+            raise ValueError("Expected a JSON boolean")
+        return value
+
     class Config:
         extra = "forbid"
         allow_inf_nan = False

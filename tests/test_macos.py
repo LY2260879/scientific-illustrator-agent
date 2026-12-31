@@ -253,6 +253,8 @@ def test_mac_overlay_visibility_and_cancel(monkeypatch):
                                   'Quartz': Mock(kCGWindowListOptionOnScreenOnly=1,
                                                  kCGWindowListExcludeDesktopElements=16),
                                   'objc': Mock()}):
+        # Re-import against this test's framework doubles. patch.dict restores the cache.
+        sys.modules.pop('macos_overlay', None)
         import macos_overlay
         overlay = macos_overlay.MacSwarmOverlay.__new__(macos_overlay.MacSwarmOverlay)
         overlay.window, overlay.view, overlay.workspace = Mock(), Mock(), Mock()
@@ -295,6 +297,7 @@ def test_mac_alignment_remeasures_and_rejects_ambiguous_geometry(monkeypatch):
     monkeypatch.syspath_prepend(str(ROOT / 'examples'))
     with patch.dict(sys.modules, {'AppKit': Mock(), 'ApplicationServices': Mock(),
                                   'objc': SimpleNamespace(autorelease_pool=contextlib.nullcontext)}):
+        sys.modules.pop('macos_alignment', None)
         import macos_alignment as mac
         client = Mock()
         client.execute_jsx.return_value = '0,100,200,0|-50,125,250,-25|2'
@@ -389,7 +392,7 @@ def test_svg_copy_preserves_stroked_bezier_and_cursor(tmp_path, monkeypatch):
     from uuid import uuid4
     monkeypatch.syspath_prepend(str(ROOT / 'examples'))
     from macos_svg_traces import add_svg_traces
-    from swarm_draw import prepare_svg, source_info, plan_waves, create_slots, copy_wave, verify_svg_copy
+    from swarm_draw import prepare_svg, source_info, plan_waves, create_slots, copy_wave, finish_svg_copy, verify_svg_copy
 
     source = tmp_path / 'curve.svg'
     source.write_text('<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100">'
@@ -409,6 +412,7 @@ def test_svg_copy_preserves_stroked_bezier_and_cursor(tmp_path, monkeypatch):
             try:
                 create_slots(client, 1)
                 assert copy_wave(client, key, waves[0]) == (1, 0)
+                finish_svg_copy(client, 1)
                 verify_svg_copy(client, key, 1)
             finally:
                 client.execute_jsx("app.activeDocument.close(SaveOptions.DONOTSAVECHANGES); 'closed';")

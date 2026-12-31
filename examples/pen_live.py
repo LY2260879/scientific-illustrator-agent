@@ -351,7 +351,7 @@ def run_live(client, scene, plan, symbol, sprite, width, ffmpeg=None, output=Non
             weight = max(1, mark['width']*sx)
             deadline = time.perf_counter()
             for frame in gesture_frames(mark):
-                if frame['phase'] != 'lift':
+                if mark['width'] and frame['phase'] != 'lift':
                     extend_ink(ink, [pixel(p) for p in frame['vertices']], color, weight)
                 prepare(frame['tip'], lift=frame.get('lift', 0.))
                 publish()

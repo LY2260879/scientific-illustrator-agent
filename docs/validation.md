@@ -1,5 +1,9 @@
 # Reproducing the checks · 复现验证
 
+[Pen Mode 测试与已知限制](pen_mode.md) · [科研绘图诚信与期刊 AI 政策](journal_ai_policies.md)
+
+验证结果只覆盖实际测试的技术范围。区分作者原始输入、参考依据、Agent 提议及脚本，按需在画布外保留未决项和人工复核记录。技术通过不能代替作者确认或投稿政策核查。
+
 [Installation](../README.md#installation) · [安装](../README.zh-CN.md#安装) · [Desktop workflow](delivery_audit.md)
 
 For macOS, see [Mac desktop tests](macos.md#validation). The commands below target Windows.
@@ -7,6 +11,10 @@ For macOS, see [Mac desktop tests](macos.md#validation). The commands below targ
 Run in PowerShell at the Skill root after installing requirements. Only maintainers running the tests need pytest. Use pytest for both function-based and unittest-style tests. The [Windows CI workflow](../.github/workflows/windows-offline.yml) creates an isolated runner for each interpreter.
 
 在 Skill 根目录完成安装后运行。普通绘图无需安装 pytest。维护者用 pytest 统一收集函数式测试与 unittest 测试类。旧里程碑中的命令仅是当时的记录。
+
+[科研装置回归](lab_components.md)覆盖双通道歧管、水浴与反应池两种构型，以及正式的十二光标绘制。区分 `--validate-only` 离线构建、真实桌面测试、保存副本验收与原始场景回执比对。若 Illustrator 26 在读取副本时返回 `PARM`，只读探针会记录局部重读或关闭副本后再检查一次。不会重放已提交的绘图或编辑步骤。重复失败必须查验回执中的错误。
+
+[独立 SVG 与原生同源对照](svg_backend.md)包括无桌面运行、浏览器像素、文字框和矢量编辑器导入检查。[版本说明](../RELEASE_NOTES.zh-CN.md)列出验证范围。
 
 ## Offline · 离线
 

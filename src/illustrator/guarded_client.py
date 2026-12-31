@@ -2,6 +2,7 @@
 from __future__ import annotations
 import multiprocessing as mp
 import logging
+import time
 from pathlib import Path
 import sys
 
@@ -201,7 +202,14 @@ class GuardedIllustratorClient:
         except (OSError, EOFError) as exc:
             self._stop()
             raise IllustratorError(f'Illustrator worker disconnected during {operation}') from exc
-        return self._receive(operation)
+        started = time.perf_counter()
+        try:
+            return self._receive(operation)
+        except Exception:
+            LOGGER.exception('Illustrator worker failed during %s', operation)
+            raise
+        finally:
+            LOGGER.info('Illustrator worker %s round trip %.4fs', operation, time.perf_counter()-started)
 
     def create_document(self,*args):
         self._call('create_document',*args)

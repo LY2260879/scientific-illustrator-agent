@@ -19,6 +19,22 @@ def run_delivery(ai, plan, *, entry=None, bindings=None, report=None, evidence_d
     return {PASSED: 0, REVIEW: 2}.get(result['status'], 1)
 
 
+def arrow_plan_hints(scene, plan):
+    """A native preset or a single outline has no separate arrowhead group."""
+    from layout.artwork import prepare_arrow
+    selectors = {n for part in plan.parts for n in part.native_names}
+    hints = []
+    for item in scene['items']:
+        if item['kind'] != 'arrow':
+            continue
+        arrow = prepare_arrow(item)
+        shaft, group = 'SCI_PATH_' + item['id'], 'SCI_ARROW_' + item['id']
+        if shaft in selectors and group not in selectors and arrow.get('geometry', {}).get('shaft'):
+            condition = 'If the native preset falls back to geometry, ' if arrow['attempt_native'] else ''
+            hints.append(f'{condition}select {group} to include separate heads with {shaft}.')
+    return hints
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     modes = parser.add_subparsers(dest='command', required=True)
@@ -56,6 +72,7 @@ def main():
                 from artwork_execution import prepare_artwork
                 prepared = prepare_artwork(read_json(args.scene),args.plan)
                 print(json.dumps(dict(eligible=eligible,source_sha256=prepared.source_sha256,
+                                      arrow_hints=arrow_plan_hints(prepared.scene, plan),
                                       applicability=prepared.applicability),indent=2))
                 return 2 if prepared.applicability['issues'] else 0
             print(json.dumps(eligible,indent=2))

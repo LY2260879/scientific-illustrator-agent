@@ -7,4 +7,6 @@
 | 标注和文字 | 一个语义标签使用一个 TextFrame，支持段落及整体样式。[实现](../../../src/illustrator/jsx/text_frame.jsx) · [桌面回归](../../../tests/test_projected_artwork_integration.py) |
 | 基础二维形状 | 矩形、椭圆、带显式控制柄的开闭路径。[实现](../../../src/illustrator/jsx/artwork.jsx) · [实测案例](../cases/README.md) |
 
+[独立 SVG](../../../src/renderer/svg_renderer.py)复用相同控制柄、箭头轮廓、裁切路径与投影。标签映射到单个 `text`，段落和上下标映射到 `tspan`。测试见[共用几何回归](../../../tests/test_svg_backend.py)。
+
 液滴、坐标轴及流线应随实际案例积累参数和验证方式。

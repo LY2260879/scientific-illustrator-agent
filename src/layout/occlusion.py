@@ -134,6 +134,18 @@ def _complete(item, covers):
     return dict(item,points=pts)
 
 
+def group_path(item):
+    """Legacy groups are atomic strings. Never split identifiers at underscores."""
+    path = item.get('group_path')
+    if path is None:
+        return [item['group']] if item.get('group') else []
+    if (not isinstance(path, list) or not path or len(path) > 16 or
+            any(not isinstance(k, str) or not k.strip() for k in path)
+            or item.get('group', path[-1]) != path[-1]):
+        raise ValueError('Invalid semantic group path')
+    return path
+
+
 def compile_spatial(scene):
     """Keep item indices stable; return a separate back-to-front slot schedule."""
     scene = project_solids(project_components(scene)[0])
@@ -148,8 +160,7 @@ def compile_spatial(scene):
     addresses = {}
     for index,item in enumerate(items):
         path = [('layer',item['layer'])]
-        if item.get('group'):
-            path.append(('group',item['group']))
+        path.extend(('group', name) for name in group_path(item))
         path.append(('item',item['id']))
         addresses[item['id']] = path
         for j,part in enumerate(path):

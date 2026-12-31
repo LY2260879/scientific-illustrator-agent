@@ -1,6 +1,6 @@
 # macOS · Illustrator automation
 
-Use the entire checkout including `src/illustrator/macos.py`, scripts and assets. The original v0.5.0 ZIP predates this change. Complete Illustrator's first launch in a signed-in graphical session. The Python client selects the platform and sends local JSX files through Apple events to the Illustrator bundle registered with macOS. No separate MCP server, hardcoded application path or Windows COM package is needed.
+Use the v0.6.0 Skill ZIP or a full checkout with `src/illustrator/macos.py`, scripts and assets. Complete Illustrator's first launch in a signed-in graphical session. The Python client selects the platform and sends local JSX files through Apple events to the Illustrator bundle registered with macOS. No separate MCP server, hardcoded application path or Windows COM package is needed.
 
 ## Setup · 安装
 

@@ -6,6 +6,8 @@ Use an agent with local access to Illustrator. Supply only material you can use.
 
 请在能访问本机 Illustrator 的助手中使用，提供有权使用的资料。每次另存文件并保留源场景。下列示例用于发起任务，未作为九次独立盲测。
 
+只在必要时澄清意图。复刻保留原图已有标识，美化保持科学含义，原创使用有依据的事实。疑点放在回复或独立记录中。展示方式单独选择。
+
 ## 1. Mechanism from notes · 从零设计
 
 > Draw a conceptual diagram of water entering a packed bed, contacting the adsorbent and leaving the vessel. Use only processes supported by my notes. Mark uncertainties and omit unmeasured removal rates. Keep labels editable.

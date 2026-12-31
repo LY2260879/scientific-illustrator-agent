@@ -7,7 +7,7 @@
     }
     function ancestry(item){
         var chain=[];
-        while(item && item.typename!=='Document' && chain.length<12){
+        while(item && item.typename!=='Document' && chain.length<22){
             if(item.locked || (item.typename==='Layer' ? !item.visible : item.hidden))
                 throw Error('Object is locked or hidden: '+item.name);
             chain.unshift(item);item=item.parent;
@@ -36,7 +36,12 @@
     for(var k=0;k<objects.length;k++){
         var spec=objects[k], leaf=byName[spec.name], chain=ancestry(leaf);
         if(!leaf.editable || chain[0].name!==spec.layer)throw Error('Wrong layer or uneditable: '+spec.name);
-        if(spec.group && chain[1].name!=='SCI_GROUP_'+spec.group)throw Error('Wrong group: '+spec.name);
+        for(var g=0;spec.group_path && g<spec.group_path.length;g++){
+            if(!chain[g+1] || chain[g+1].name!=='SCI_GROUP_'+spec.group_path[g])
+                throw Error('Wrong ancestry: '+spec.name);
+        }
+        if(spec.clipping && (!leaf.clipping || !leaf.parent.clipped || leaf.stroked || leaf.filled))
+            throw Error('Lost clipping path: '+spec.name);
         if(spec.geometry && (leaf.closed || leaf.parent.name==='SCI_ARROW_'+spec.id)){
             var knots=leaf.closed?spec.geometry.outline:spec.geometry.shaft;
             spec.closed=leaf.closed; spec.points=[]; spec.handles=[];

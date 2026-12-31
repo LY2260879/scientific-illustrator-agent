@@ -50,11 +50,13 @@ Geometry checks cover supported object structure. Optional reference probes comp
 
 [Input modes](docs/input_modes.md) · [Geometry and parameters](docs/artwork_geometry.md) · [Research drawing library](docs/knowledge/README.md) · [Validation](docs/validation.md)
 
-## Minimum Sufficient Object Representation
+## Semantic Vector Reconstruction
 
-Start with what the scientist needs to change. A panel can be one closed path with a stroke and fill. A multiline label belongs in one text frame. Separate particles, holes, projected faces and leader lines may each carry meaning. Preserve them, the continuity of curves and the stacking order. Use local tracing when the boundary calls for it. [How duplicate outlines are handled](docs/semantic_geometry.md)
+Scientific Illustrator Agent rebuilds a reference figure as editable vector objects. What each part represents and how it connects to or overlaps other parts guide how the agent draws and groups those objects.
+
+**Minimum Sufficient Object Representation** starts with what the scientist needs to edit. One closed path can carry both the fill and the stroke of a panel. One text frame can hold a multiline label. Keep particles, holes, projected faces and leader lines separate when they carry distinct scientific meaning. Preserve continuous curves and stacking order. Trace complex boundaries locally when needed. [How duplicate outlines are handled](docs/semantic_geometry.md)
+
 In the [water treatment example](#verify-a-saved-figure), the coupling sits above the pipe. Hide or move the coupling and the pipe still connects both vessels as a single Bézier curve with just two anchors.
-
 
 ## Gallery and capabilities
 **Strict Reconstruction** preserves visible reference details. **Scientific Redesign** improves layout and readability while retaining the science. **Autonomous Construction** builds a new figure from supplied facts and constraints. Each intent can use either backend. Choose a presentation separately.

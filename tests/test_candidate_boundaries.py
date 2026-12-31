@@ -167,7 +167,7 @@ def test_label_style_and_reacquired_gradient(tmp_path):
     ai = tmp_path/"label.ai"
     render_artwork(scene, ai, close_after_render=True)
     probe = DesktopProbe(ai, tmp_path)
-    marker = "var gradient = radial(paint);"
+    marker = "var gradient = radial(paint, fill);"
     assert probe.script.count(marker) == 1
     probe.script = probe.script.replace(marker, """
         if (paint && paint.typename==='GradientColor' && !state.injected) {

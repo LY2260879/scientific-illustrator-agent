@@ -120,3 +120,75 @@ def test_real_edit_interrupted_after_write(tmp_path, persistent, fault):
     assert "after write" in events[0]["first"]["error"]
     assert events[0]["status"] == ("failed" if persistent else "recovered")
     assert bool(finish_probes([request], [], rows)) == persistent
+
+
+@pytest.mark.parametrize("mode", ["cancel", "changed", "changed_after", "persistent", "windows", "original"])
+def test_partial_palette_fails_closed(tmp_path, monkeypatch, mode):
+    from renderer.delivery_audit import MAX_GRADIENT_REOPENS
+    from illustrator.com_client import IllustratorError
+
+    monkeypatch.setattr(sys, "platform", "win32" if mode == "windows" else "darwin")
+    ai = tmp_path / "inspection.ai"
+    ai.write_bytes(b"initial")
+    probe = DesktopProbe(ai, tmp_path, disposable=mode != "original")
+    calls = []
+
+    def execute(action, **options):
+        calls.append(action)
+        if action == "close":
+            if mode == "changed":
+                ai.write_bytes(b"changed")
+            return
+        if mode == "changed_after" and "previous_palette" in options:
+            ai.write_bytes(b"changed")
+            return {"rows": []}
+        return {"incomplete_palette": [{"index": 0, "name": "one", "fill": None}]}
+
+    probe._once = execute
+    error = {"cancel": InterruptedError, "persistent": IllustratorError}.get(mode, ValueError)
+    with pytest.raises(error):
+        probe.run("open", expected_hash=file_hash(ai), cancel=lambda: mode == "cancel")
+    retries = {"changed_after": 1, "persistent": MAX_GRADIENT_REOPENS}.get(mode, 0)
+    assert calls.count("open") == retries + 1 and set(calls) <= {"open", "close"}
+
+
+@pytest.mark.skipif(sys.platform != "darwin" or os.getenv("ILLUSTRATOR_INTEGRATION") != "1",
+                    reason="Requires Illustrator on macOS")
+def test_complementary_mac_gradient_reads(tmp_path):
+    """Neither open can supply all definitions. Each path still owns its transform."""
+    from shutil import copyfile
+    from render_artwork import render_artwork
+
+    stops = [dict(offset=0, color="#123456"), dict(offset=100, color="#abcdef", opacity=45)]
+    items = [dict(id="Disk"+str(x), kind="ellipse", layer="Art", x=x, y=10, width=40, height=40,
+                  gradient=dict(type="radial", center=[x + 15, 25], stops=stops)) for x in (10, 60)]
+    items.append(dict(id="Ramp", kind="rect", layer="Art", x=110, y=10, width=40, height=40,
+                      gradient=dict(start=[110, 10], end=[150, 10],
+                                    stops=[dict(offset=0, color="#334455"), dict(offset=100, color="#445566")])))
+    ai, clone = tmp_path / "original.ai", tmp_path / "copy.ai"
+    render_artwork(dict(width=160, height=60, items=items), ai, close_after_render=True)
+    digest = file_hash(ai)
+    copyfile(ai, clone)
+    probe = DesktopProbe(clone, tmp_path, disposable=True)
+    marker = "function definition(gradient) {"
+    assert probe.script.count(marker) == 1
+    probe.script = probe.script.replace(marker, marker + """
+        var ramp = app.activeDocument.pathItems.getByName('SCI_PATH_Ramp').fillColor.gradient;
+        if ((gradient === ramp) !== !!config.previous_palette) throw Error('1346458189 (MRAP)');
+    """)
+    with probe.client:
+        try:
+            native = probe.run("open", expected_hash=digest)
+        finally:
+            if probe.client.available:
+                probe.run("close")
+    assert file_hash(ai) == file_hash(clone) == digest
+    assert native["gradient_readback"]["copy_sha256"] == digest
+    paths = {r["name"]: r["paths"][0] for r in native["rows"] if "paths" in r}
+    assert paths["SCI_PATH_Ramp"]["opaque_gradient_fill"]
+    for x in (10, 60):
+        disk = paths["SCI_PATH_Disk" + str(x)]
+        assert not disk["opaque_gradient_fill"]
+        assert disk["gradient"]["origin"] == pytest.approx([x + 15, 25], abs=1.001)
+        assert [(s["color"], s["opacity"]) for s in disk["gradient"]["stops"]] == [
+            ("#123456", 100), ("#abcdef", 45)]

@@ -32,6 +32,11 @@ The time-series curves, response curves and decorative textures were visually
 approximated. The example demonstrates geometry reconstruction and editable
 rendering, with scientific labels retained from the reference.
 
+The nitrogen dioxide and ozone label, numbered trees, prediction labels and
+forest average use editable character runs for subscripts and superscripts.
+The JSON stores ordinary characters with font size and baseline offsets.
+Keep the runs when copying formulas. Plain text alone loses the script positions.
+
 The Skill offers sequential element construction and an optional multi-cursor
 swarm presentation. Sequential construction adds SVG graphical units in order,
 with speed controls and optional GIF replay. The command below uses the native

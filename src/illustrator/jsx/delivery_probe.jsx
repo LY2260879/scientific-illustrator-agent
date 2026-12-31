@@ -30,17 +30,50 @@
         function channel(c) { return ('0' + Math.round(c).toString(16)).slice(-2); }
         return '#' + channel(value.red) + channel(value.green) + channel(value.blue);
     }
-    function radial(value) {
-        if (!value || value.typename !== 'GradientColor') return null;
-        var gradient = value.gradient;
-        if (gradient.type !== GradientType.RADIAL) return null;
-        var stops = [], nativeStops = gradient.gradientStops;
+    function definition(gradient) {
+        var kind = gradient.type, stops = [], nativeStops = gradient.gradientStops;
+        var opaque = nativeStops.length >= 2 && (kind === GradientType.LINEAR || kind === GradientType.RADIAL);
         for (var i = 0; i < nativeStops.length; i++) {
-            var stop = nativeStops[i];
-            stops.push({offset: stop.rampPoint, color: rgb(stop.color), opacity: stop.opacity, midpoint: stop.midPoint});
+            var stop = nativeStops[i], color = stop.color, opacity = stop.opacity;
+            opaque = opaque && opacity === 100 && color.typename === 'RGBColor';
+            if (kind === GradientType.RADIAL)
+                stops.push({offset: stop.rampPoint, color: rgb(color), opacity: opacity, midpoint: stop.midPoint});
+            else if (!opaque) break;
         }
+        return {opaque: opaque, radial: kind === GradientType.RADIAL ? stops : null};
+    }
+    function radial(value, fill) {
+        if (!value || value.typename !== 'GradientColor') return null;
+        // Edit probes must verify the live paint, never the inspection palette.
+        if (!fill && value.gradient.type !== GradientType.RADIAL) return null;
+        var stops = (fill || definition(value.gradient)).radial;
+        if (!stops) return null;
         return {type: 'radial', origin: value.origin.slice(0), radius: value.length, stops: stops,
                 highlight_angle: value.hiliteAngle, highlight_length: value.hiliteLength};
+    }
+    // A Mac MRAP can invalidate a gradient for the lifetime of this open.
+    // Retain plain definitions only. Proxies and per-path transforms belong to this document.
+    function readPalette(doc, previous, handles) {
+        var entries = [], names = {};
+        for (var i = 0; i < doc.swatches.length; i++) {
+            var swatch = doc.swatches[i], color = swatch.color;
+            if (color.typename !== 'GradientColor') continue;
+            var name = swatch.name, prior = previous && previous[entries.length];
+            if (!name || names['$' + name] || (previous && (!prior || prior.index !== i || prior.name !== name)))
+                throw Error('Ambiguous or changed gradient swatches');
+            names['$' + name] = true;
+            var fill = null, handle = color.gradient;
+            handles.push(handle);
+            try { fill = definition(handle); }
+            catch (error) {
+                if (String(error).indexOf('1346458189') < 0) throw error;
+            }
+            if (prior && prior.fill && fill && json(prior.fill) !== json(fill))
+                throw Error('Gradient definition changed');
+            entries.push({index: i, name: name, fill: fill || (prior && prior.fill)});
+        }
+        if (previous && entries.length !== previous.length) throw Error('Gradient swatch count changed');
+        return entries;
     }
     function readTextFont(frame, row) {
         try { row.font = frame.textRange.characterAttributes.textFont.name; }
@@ -102,6 +135,25 @@
         $.global[config.key] = state;
         state.board = doc.artboards[0].artboardRect;
         function point(v) { return [v[0] - state.board[0], state.board[1] - v[1]]; }
+        var palette = null, handles = [], incomplete = {};
+        function pathDefinition(gradient) {
+            try { return definition(gradient); }
+            catch (error) {
+                if (!config.mac_readback || File.fs !== 'Macintosh' ||
+                    String(error).indexOf('1346458189') < 0) throw error;
+                if (!palette) palette = readPalette(doc, config.previous_palette, handles);
+                var match = null;
+                for (var i = 0; i < palette.length; i++) {
+                    var entry = palette[i];
+                    if (handles[i] !== gradient) continue;
+                    if (match) throw Error('Ambiguous gradient identity');
+                    match = entry;
+                }
+                if (!match) throw Error('Unbound gradient identity');
+                if (!match.fill) throw incomplete;
+                return match.fill;
+            }
+        }
         function path(p) {
             try { return readPath(p); }
             catch (firstRead) {
@@ -118,7 +170,10 @@
                 }
                 var restored;
                 try { restored = readPath(fresh); }
-                catch (again) { throw Error(p.name+' read failure: '+String(firstRead)+' / '+String(again)); }
+                catch (again) {
+                    if (again === incomplete) throw again;
+                    throw Error(p.name+' read failure: '+String(firstRead)+' / '+String(again));
+                }
                 restored.readback_retry = String(firstRead);
                 return restored;
             }
@@ -137,20 +192,14 @@
             var row = {closed: p.closed, nodes: nodes, fill: rgb(paint),
                     stroke: p.stroked ? rgb(p.strokeColor) : null, width: p.stroked ? p.strokeWidth : 0,
                     dashed: dashed, clipping: p.clipping, cap: String(p.strokeCap), join: String(p.strokeJoin)};
-            var gradient = radial(paint);
-            if (gradient) {
-                gradient.origin = point(gradient.origin);
-                row.gradient = gradient;
-            }
             if (row.fill === 'GradientColor') {
-                var fill = paint.gradient, stops = fill.gradientStops;
-                var opaque = stops.length >= 2 &&
-                    (fill.type === GradientType.LINEAR || fill.type === GradientType.RADIAL);
-                for (var s = 0; s < stops.length && opaque; s++) {
-                    var stop = stops[s];
-                    opaque = stop.opacity === 100 && stop.color.typename === 'RGBColor';
+                var fill = pathDefinition(paint.gradient);
+                row.opaque_gradient_fill = fill.opaque;
+                var gradient = radial(paint, fill);
+                if (gradient) {
+                    gradient.origin = point(gradient.origin);
+                    row.gradient = gradient;
                 }
-                row.opaque_gradient_fill = opaque;
             }
             return row;
         }
@@ -204,7 +253,12 @@
                 }
             }
         }
-        for (var i = 0; i < doc.layers.length; i++) children(doc.layers[i], null, false, false);
+        try {
+            for (var i = 0; i < doc.layers.length; i++) children(doc.layers[i], null, false, false);
+        } catch (error) {
+            if (error !== incomplete) throw error;
+            return write({incomplete_palette: palette});
+        }
         return write({illustrator_version: app.version, reopened: true, board_count: doc.artboards.length,
                       gradients:doc.gradients.length, mesh:doc.meshItems.length, layers:doc.layers.length,
                       empty_layers:emptyLayers(doc), raster: doc.rasterItems.length, placed: doc.placedItems.length,

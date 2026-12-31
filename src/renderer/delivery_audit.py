@@ -23,6 +23,7 @@ from renderer.delivery_geometry import (NativeShape, contour_warning, fused_cand
                                         undeclared_duplicates)
 
 
+MAX_GRADIENT_REOPENS = 8
 AUDIT_VERSION = 1
 RULES_VERSION = 'p0.2'
 EXECUTION_RULES_VERSION = 'p1.2'
@@ -318,6 +319,34 @@ class DesktopProbe:
         # Only opening a disposable copy is replayable, never an edit or a drawing.
         if action != 'open':
             return self._once(action, **extra)
+        mac_copy = sys.platform == 'darwin' and self.disposable
+        if mac_copy and not expected_hash:
+            expected_hash = file_hash(self.ai)
+        native = self._open(cancel, expected_hash, extra)
+        if 'incomplete_palette' not in native:
+            return native
+        # Carry only native swatch values between opens of the same private
+        # file. Never combine path rows or replay an edit or a transport error.
+        if not mac_copy:
+            raise ValueError('Unexpected partial gradient inspection')
+        initial_retry = native.get('inspection_retry')
+        for attempt in range(1, MAX_GRADIENT_REOPENS + 1):
+            self._once('close')
+            if cancel is not None and cancel():
+                raise InterruptedError('Delivery cancelled before gradient readback')
+            if file_hash(self.ai) != expected_hash:
+                raise ValueError('Inspection copy changed')
+            native = self._once('open', previous_palette=native['incomplete_palette'], **extra)
+            if 'incomplete_palette' not in native:
+                if file_hash(self.ai) != expected_hash:
+                    raise ValueError('Inspection copy changed')
+                if initial_retry:
+                    native['inspection_retry'] = initial_retry
+                native['gradient_readback'] = dict(reopens=attempt, copy_sha256=expected_hash)
+                return native
+        raise IllustratorError('Native gradient remained unreadable on the inspection copy (MRAP)')
+
+    def _open(self, cancel, expected_hash, extra):
         digest = expected_hash or file_hash(self.ai)
         failures = []
         while True:
@@ -345,6 +374,8 @@ class DesktopProbe:
     def _once(self, action, **extra):
         output = self.folder/f'{action}.json'
         data = dict(key=self.key, action=action, ai=self.ai.as_posix(), output=output.as_posix(), **extra)
+        if action == 'open' and self.disposable and sys.platform == 'darwin':
+            data['mac_readback'] = True
         result = self.client.execute_jsx(self.script+'('+jsx_literal(data)+');', owned_document=False)
         if action == 'close':
             return None
@@ -384,7 +415,8 @@ class DesktopProbe:
                     for r in data['rows']]
 
         check_copy()
-        reopened = self._once('open')
+        reopened = (self.run('open', expected_hash=expected_hash, cancel=cancel)
+                    if sys.platform == 'darwin' else self._once('open'))
         if not native['rows'] or identity(native) != identity(reopened):
             raise ValueError('Probe targets changed after reopen')
         check_copy()

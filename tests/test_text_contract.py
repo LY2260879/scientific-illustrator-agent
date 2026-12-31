@@ -127,3 +127,74 @@ def test_cli_bom_and_invalid_json(tmp_path, backend):
     path.write_bytes(b"{")
     p = subprocess.run(cmd, capture_output=True)
     assert p.returncode == 1 and b"Figure render failed" in p.stderr and b"Traceback" not in p.stderr
+
+
+# Literal text stays editable. Scripted runs carry the mathematical meaning.
+_SOC_SCRIPTS = {
+    "object_0728": ("NO2 + O3", {2, 7}),
+    "object_1070": ("tree 1", {5}),
+    "object_1093": ("tree 2", {5}),
+    "object_1071": ("f(xi1)", {3, 4}),
+    "object_1094": ("f(xi2)", {3, 4}),
+    "object_1117": ("f(xit)", {3, 4}),
+    "forest_average": ("average(∑tk=1 f(xik))", {10, 11, 12, 17, 18}),
+}
+
+
+def test_soc_scripted_labels():
+    labels = {i["id"]: i for i in validate_scene(dict(cases())["soc"])["items"] if i["kind"] == "text"}
+    assert len(labels) == 60
+    for key, (text, subscripts) in _SOC_SCRIPTS.items():
+        item = labels[key]
+        assert item["text"] == text
+        shifts = {i: run["shift"] for run in item["runs"]
+                  for i in range(run["start"], run["start"] + run["length"])}
+        assert {i for i, shift in shifts.items() if shift < 0} == subscripts
+        assert {i for i, shift in shifts.items() if shift > 0} == ({9} if key == "forest_average" else set())
+
+
+@BROWSER
+def test_soc_label_bounds(tmp_path):
+    from compare_backends import pixel_size
+    source = dict(cases())["soc"]
+    path = tmp_path / "soc.svg"
+    render_artwork_svg(source, path)
+    scene = validate_scene(source)
+    _, m = chromium(os.environ["SVG_TEST_BROWSER"], path.read_bytes(),
+                    pixel_size((scene["width"], scene["height"]), 2))
+    overflow = check_text(scene, ET.parse(path), m["boxes"])
+    assert not _SOC_SCRIPTS.keys() & overflow.keys(), overflow
+    # NO2 + O3 must stay inside its table cell, including on fallback fonts.
+    cell = next(i for i in scene["items"] if i["id"] == "object_0643")
+    x, y, w, h = m["boxes"]["object_0728"]
+    assert cell["x"] < x and x+w < cell["x"] + cell["width"]
+    assert cell["y"] < y and y+h < cell["y"] + cell["height"]
+
+
+@DESKTOP
+def test_soc_native_script_bounds(tmp_path):
+    from render_artwork import render_artwork
+    from renderer.delivery_audit import DesktopProbe
+
+    scene = dict(cases())["soc"]
+    labels = {i["id"]: i for i in scene["items"] if i["id"] in _SOC_SCRIPTS}
+    # Isolate the point text from the full diagram's gradients.
+    scene["items"] = list(labels.values())
+    ai = tmp_path / "soc-labels.ai"
+    result = render_artwork(scene, ai, close_after_render=True)
+    assert "Text box exceeded" not in result["warnings"]
+    probe = DesktopProbe(ai, tmp_path)
+    with probe.client:
+        try:
+            rows = probe.run("open")["rows"]
+        finally:
+            if probe.client.available:
+                probe.run("close")
+    frames = {r["name"][9:]: r for r in rows if r["kind"] == "TextFrame"}
+    assert frames.keys() == _SOC_SCRIPTS.keys()
+    for key, item in labels.items():
+        frame = frames[key]
+        assert frame["editable"] and frame["text"] == item["text"]
+        expected = {i: run["shift"] for run in item["runs"]
+                    for i in range(run["start"], run["start"] + run["length"])}
+        assert {i: shift for i, shift, size in frame["scripted"]} == pytest.approx(expected, abs=.01)

@@ -5367,15 +5367,29 @@
       "id": "object_0728",
       "layer": "02_Variable_tables",
       "group": null,
-      "text": "NO₂ + O₃",
+      "text": "NO2 + O3",
       "x": 806.0,
-      "y": 19.0,
+      "y": 17.0,
       "width": 85.0,
-      "height": 23.5,
+      "height": 27.5,
       "size": 19.0,
       "fill": "#121212",
       "font": "TimesNewRomanPSMT",
-      "align": "left"
+      "align": "left",
+      "runs": [
+        {
+          "start": 2,
+          "length": 1,
+          "size": 12.92,
+          "shift": -3.8
+        },
+        {
+          "start": 7,
+          "length": 1,
+          "size": 12.92,
+          "shift": -3.8
+        }
+      ]
     },
     {
       "kind": "arrow",
@@ -13009,30 +13023,46 @@
       "id": "object_1070",
       "layer": "04_Forest",
       "group": "tree1",
-      "text": "tree ₁",
+      "text": "tree 1",
       "x": 205.0,
-      "y": 282.0,
+      "y": 280.25,
       "width": 48.5,
-      "height": 23.5,
+      "height": 27.0,
       "size": 18.5,
       "fill": "#2A703C",
       "font": "TimesNewRomanPS-ItalicMT",
-      "align": "center"
+      "align": "center",
+      "runs": [
+        {
+          "start": 5,
+          "length": 1,
+          "size": 12.58,
+          "shift": -3.7
+        }
+      ]
     },
     {
       "kind": "text",
       "id": "object_1071",
       "layer": "04_Forest",
       "group": "tree1",
-      "text": "f(xᵢ₁)",
+      "text": "f(xi1)",
       "x": 112.5,
-      "y": 402.5,
+      "y": 399.0,
       "width": 54.5,
-      "height": 24.0,
+      "height": 31.0,
       "size": 21.0,
       "fill": "#121212",
       "font": "TimesNewRomanPS-ItalicMT",
-      "align": "center"
+      "align": "center",
+      "runs": [
+        {
+          "start": 3,
+          "length": 2,
+          "size": 14.28,
+          "shift": -4.2
+        }
+      ]
     },
     {
       "kind": "path",
@@ -13382,30 +13412,46 @@
       "id": "object_1093",
       "layer": "04_Forest",
       "group": "tree2",
-      "text": "tree ₂",
+      "text": "tree 2",
       "x": 392.5,
-      "y": 281.0,
+      "y": 279.0,
       "width": 49.5,
-      "height": 22.0,
+      "height": 26.0,
       "size": 18.0,
       "fill": "#2A703C",
       "font": "TimesNewRomanPS-ItalicMT",
-      "align": "center"
+      "align": "center",
+      "runs": [
+        {
+          "start": 5,
+          "length": 1,
+          "size": 12.24,
+          "shift": -3.6
+        }
+      ]
     },
     {
       "kind": "text",
       "id": "object_1094",
       "layer": "04_Forest",
       "group": "tree2",
-      "text": "f(xᵢ₂)",
+      "text": "f(xi2)",
       "x": 295.5,
-      "y": 393.5,
+      "y": 390.0,
       "width": 52.0,
-      "height": 24.0,
+      "height": 31.0,
       "size": 21.0,
       "fill": "#121212",
       "font": "TimesNewRomanPS-ItalicMT",
-      "align": "center"
+      "align": "center",
+      "runs": [
+        {
+          "start": 3,
+          "length": 2,
+          "size": 14.28,
+          "shift": -4.2
+        }
+      ]
     },
     {
       "kind": "path",
@@ -13770,15 +13816,23 @@
       "id": "object_1117",
       "layer": "04_Forest",
       "group": "treet",
-      "text": "f(xᵢₜ)",
+      "text": "f(xit)",
       "x": 805.5,
-      "y": 390.5,
+      "y": 387.25,
       "width": 52.0,
-      "height": 24.5,
+      "height": 31.0,
       "size": 21.0,
       "fill": "#121212",
       "font": "TimesNewRomanPS-ItalicMT",
-      "align": "center"
+      "align": "center",
+      "runs": [
+        {
+          "start": 3,
+          "length": 2,
+          "size": 14.28,
+          "shift": -4.2
+        }
+      ]
     },
     {
       "kind": "ellipse",
@@ -20370,7 +20424,7 @@
       "id": "forest_average",
       "layer": "06_Aggregation",
       "group": null,
-      "text": "average(∑ᵗₖ₌₁ f(xᵢₖ))",
+      "text": "average(∑tk=1 f(xik))",
       "x": 144.5,
       "y": 486.0,
       "width": 169.0,
@@ -20378,7 +20432,27 @@
       "size": 19.0,
       "fill": "#121212",
       "font": "TimesNewRomanPS-ItalicMT",
-      "align": "center"
+      "align": "center",
+      "runs": [
+        {
+          "start": 9,
+          "length": 1,
+          "size": 12.92,
+          "shift": 7.03
+        },
+        {
+          "start": 10,
+          "length": 3,
+          "size": 12.92,
+          "shift": -3.8
+        },
+        {
+          "start": 17,
+          "length": 2,
+          "size": 12.92,
+          "shift": -3.8
+        }
+      ]
     },
     {
       "kind": "ellipse",

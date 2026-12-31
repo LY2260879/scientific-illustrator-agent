@@ -7,6 +7,7 @@ import json
 from math import ceil, dist, floor
 from pathlib import Path
 import re
+import sys
 from shutil import copyfile
 from tempfile import NamedTemporaryFile, TemporaryDirectory
 from uuid import uuid4
@@ -318,19 +319,28 @@ class DesktopProbe:
         if action != 'open':
             return self._once(action, **extra)
         digest = expected_hash or file_hash(self.ai)
-        try:
-            return self._once('open', **extra)
-        except IllustratorError as failure:
-            if failure.code != 'ILLUSTRATOR_PARM' or not self.client.available:
-                raise
-            self._once('close')
-            if cancel is not None and cancel():
-                raise InterruptedError('Delivery cancelled before inspection retry')
-            if file_hash(self.ai) != digest:
-                raise ValueError('Inspection copy changed')
-            native = self._once('open', **extra)
-            native['inspection_retry'] = str(failure)
-            return native
+        failures = []
+        while True:
+            try:
+                native = self._once('open', **extra)
+                if failures:
+                    native['inspection_retry'] = '\n'.join(failures)
+                return native
+            except IllustratorError as failure:
+                if failure.code != 'ILLUSTRATOR_PARM' or not self.client.available:
+                    raise
+                # A Mac path can still expose an unreadable gradient after one
+                # reopen. Only give verified disposable copies additional reads.
+                mac_read = (sys.platform == 'darwin' and self.disposable and expected_hash
+                            and ' read failure: ' in str(failure) and '1346458189' in str(failure))
+                if len(failures) >= (3 if mac_read else 1):
+                    raise
+                failures.append(str(failure))
+                self._once('close')
+                if cancel is not None and cancel():
+                    raise InterruptedError('Delivery cancelled before inspection retry')
+                if file_hash(self.ai) != digest:
+                    raise ValueError('Inspection copy changed')
 
     def _once(self, action, **extra):
         output = self.folder/f'{action}.json'

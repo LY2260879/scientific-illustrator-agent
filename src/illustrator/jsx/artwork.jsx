@@ -21,6 +21,56 @@ function renderArtwork(scene) {
             stop.midPoint = 50;
         }
     }
+    // On Mac a successful add() can return a permanently unreadable handle
+    // (1346458189, "MRAP"). Only replace a provably new, still unused swatch.
+    function macGradient(id) {
+        // Bound the number of private allocations even if every slot is broken.
+        var limit = 32;
+        var pending = [], gradient, count = doc.gradients.length, size = doc.swatches.length;
+        try {
+            for (var n=0; n<limit; n++) {
+                if (!app.documents.length || app.activeDocument !== doc) throw Error("Document changed");
+                gradient = doc.gradients.add(); // A throwing add is never retried.
+                try {
+                    if (gradient.gradientStops.length < 1) throw Error("Empty gradient");
+                    if (n) {
+                        var recovery = "Recovered unreadable Mac gradient "+id+" after "+n;
+                        // Direct JSX callers expect the exact success token.
+                        if (scene.session_key) warnings.push(recovery);
+                        else $.writeln(recovery);
+                    }
+                    return gradient;
+                } catch (err) {
+                    if (!/1346458189/.test(String(err)) || app.activeDocument !== doc ||
+                        doc.gradients.length !== count+n+1 || doc.swatches.length !== size+n+1 ||
+                        doc.gradients[count+n] !== gradient) throw err;
+                    var match = null;
+                    for (var i=0; i<doc.swatches.length; i++) {
+                        var swatch = doc.swatches[i], paint = swatch.color;
+                        if (paint.typename === 'GradientColor' && paint.gradient === gradient) {
+                            if (match) throw err;
+                            match = swatch;
+                        }
+                    }
+                    if (!match) throw err;
+                    // Hold the bad handles until allocation finishes. Removing
+                    // one immediately can make Illustrator return it again.
+                    pending.push({swatch:match, gradient:gradient});
+                    if (n+1 === limit) throw err;
+                }
+            }
+        } finally {
+            while (pending.length) {
+                if (app.activeDocument !== doc) throw Error("Document changed during gradient cleanup");
+                var before = doc.gradients.length, total = doc.swatches.length;
+                var unused = pending.pop();
+                if (unused.swatch.color.gradient !== unused.gradient) throw Error("Mac swatch identity changed");
+                unused.swatch.remove();
+                if (doc.gradients.length !== before-1 || doc.swatches.length !== total-1)
+                    throw Error("Unexpected Mac gradient cleanup");
+            }
+        }
+    }
     function gradientFill(spec, id, item, board) {
         // Swatches may be shared within this document. Each path still owns its transform.
         var cache = scene.session_key ? $.global[scene.session_key].swatches : null;
@@ -38,7 +88,7 @@ function renderArtwork(scene) {
         // A failing add or paint can have side effects. Never replay either operation.
         var attempt = 0, failures = [], step = 'add', cleanup = 'no handle';
         try {
-            gradient = doc.gradients.add();
+            gradient = File.fs === 'Macintosh' ? macGradient(id) : doc.gradients.add();
             var radial = spec.type === 'radial';
             if (!cache) {
                 step = 'name';

@@ -71,7 +71,7 @@ def cases():
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("out", type=Path)
-    parser.add_argument("--native", action="store_true", help="Use Windows Illustrator instead of SVG")
+    parser.add_argument("--native", action="store_true", help="Use desktop Illustrator instead of SVG")
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=False)
     for name, source in cases():

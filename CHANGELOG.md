@@ -3,6 +3,7 @@
 ## 0.6.0 · Shared drawing core and standalone SVG
 
 - Added standalone SVG for Artwork and FigureSpec using the same scientific components, layouts, paths, projections and editable labels as the Illustrator route. Native AI remains the default.
+- Added [macOS live Pen Mode](docs/pen_mode.md#run-on-macos) and optional viewport recording. Mac cursors follow each stroke in a batch while retaining window tracking and smooth transitions.
 - Preserved native editing, sequential drawing, multi-cursor presentation and Pen Mode on Windows. Native delivery probes can recover once from a verified host error on a disposable copy, including a failed rollback.
 - Refined mixed-font and rotated labels, scientific scripts, arrow guidance, open paths, pipe endpoints and input validation. Added RGB difference checks and a portable Skill archive with a file allowlist.
 - SVG viewers supply fonts. Reimporting into Illustrator may split labels or lose baseline shifts. Illustrator 2022 can intermittently return PARM during gradient creation. Recovery is bounded and persistent errors remain visible. See [release notes](RELEASE_NOTES.md) for platform scope.

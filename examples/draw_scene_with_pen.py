@@ -8,6 +8,7 @@ import math
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 import uuid
@@ -186,9 +187,14 @@ def draw(scene, folder, seconds, reference=None, *, live_only=False, record_live
         raise RuntimeError('FFmpeg is required to produce video. Use --live-only for display only.')
     fps = FPS
     if live:
-        from pen_live import LIVE_FPS, configure_dpi, run_live
+        from pen_live import LIVE_FPS
         fps = LIVE_FPS
-        dpi_request = configure_dpi()
+        if sys.platform == 'darwin':
+            from macos_pen import prepare_desktop, run_live
+            dpi_request = prepare_desktop(record_live)
+        else:
+            from pen_live import configure_dpi, run_live
+            dpi_request = configure_dpi()
     key='SinglePen'+uuid.uuid4().hex
     symbol='$.global['+jsx_literal(key)+']'
     width=min(scene['width']*(hand_scale or .29),scene['height']*.51)

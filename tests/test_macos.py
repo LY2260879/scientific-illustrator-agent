@@ -5,6 +5,7 @@ import subprocess
 import sys
 from types import SimpleNamespace
 from unittest.mock import Mock, call, patch
+from urllib.parse import quote
 
 import pytest
 
@@ -60,7 +61,7 @@ def test_windows_calibration_and_cursor_still_use_tk(monkeypatch):
 
 
 def test_mac_session_uses_private_files_and_preserves_text():
-    text = '测量 "µm" | C:\\data\n' + 'x' * 180000
+    text = '测量 "µm" | C:\\data\nH₂O\rCO₂\r\n' + 'x' * 180000
     paths = []
 
     def run(argv, **options):
@@ -71,8 +72,8 @@ def test_mac_session_uses_private_files_and_preserves_text():
         program = source.read_text(encoding='ascii')
         if len(paths) == 2:
             assert jsx_literal(text) in program
-        source.with_name('response.txt').write_text('ok\n' + ('30.2' if len(paths) == 1 else text),
-                                                    encoding='utf-8-sig')
+        data = 'ok\r30.2' if len(paths) == 1 else 'encoded\r' + quote(text)
+        source.with_name('response.txt').write_bytes(data.encode('utf-8-sig'))
         return SimpleNamespace(returncode=0)
 
     with patch.object(sys, 'platform', 'darwin'), patch('subprocess.run', side_effect=run):
@@ -200,6 +201,7 @@ def test_macos_swarm_preserves_alignment_modes(tmp_path, monkeypatch, flags):
             result['report'] = {'status': 'complete'}
         worker.side_effect = complete
         overlay.MacSwarmOverlay.return_value.rectangle = [21, 30, 500, 320]
+        overlay.MacSwarmOverlay.return_value.samples = {1: dict(frames=8, visible_frames=6, visited=[0])}
         assert swarm_draw.main() == 0
         assert alignment.check_access.call_count == int(not flags)
         overlay.MacSwarmOverlay.assert_called_once()
@@ -261,6 +263,8 @@ def test_mac_overlay_visibility_and_cancel(monkeypatch):
         overlay.showing, overlay.deadline, overlay.receive = True, None, Mock()
         overlay.ready, overlay.cancel, overlay.finished = Mock(), Mock(), False
         overlay.illustrator_pid = 100001
+        overlay.jobs, overlay.wave = [dict(agent=0)], 1
+        overlay.samples = {1: dict(frames=0, visible_frames=0, visited=[])}
         overlay.first_show = False
         overlay.rectangle, overlay.surface, overlay.calibrating = [100, 150, 800, 400], None, False
         front = overlay.workspace.frontmostApplication.return_value
@@ -280,6 +284,7 @@ def test_mac_overlay_visibility_and_cancel(monkeypatch):
         overlay.window.orderWindow_relativeTo_.assert_called_once_with(macos_overlay.ak.NSWindowAbove, 12)
         assert overlay.surface[2] == [(20, 30, 380, 320)]
         overlay.window.displayIfNeeded.assert_called_once()
+        assert overlay.samples[1] == dict(frames=2, visible_frames=1, visited=[])
         listing.return_value = [covering]  # Illustrator is minimized
         overlay.window.isVisible.return_value = True
         overlay.tick()
@@ -591,3 +596,153 @@ def test_lifted_cursor_keeps_current_trace_until_next_wave(monkeypatch):
         assert overlay.positions == overlay.origins
         overlay.draw_cursor(second, 12)
         assert overlay.positions[1] == pytest.approx((.7, .2))
+
+
+def test_batched_mac_cursor_tracks_each_path_and_rotated_label(monkeypatch):
+    from copy import deepcopy
+    monkeypatch.syspath_prepend(str(ROOT / 'examples'))
+    from layout.artwork import item_bounds, item_trace
+    with patch.dict(sys.modules, {'AppKit': Mock(NSView=object, NSWindow=object),
+                                  'Quartz': Mock(), 'objc': Mock()}):
+        from macos_overlay import MacSwarmOverlay, presentation_waves
+        items = [dict(kind='path', points=[[0, 0], [20, 10]]),
+                 dict(kind='text', x=40, y=30, width=10, height=40, rotation=90),
+                 dict(kind='path', points=[[80, 20], [90, 30]])]
+        scene = dict(width=100, height=100, items=items)
+        strokes = [[[x/100, y/100] for x,y in item_trace(item)] for item in items]
+        jobs = [[dict(agent=0, indices=[0, 1, 2], bounds=[0, 0, .9, .7],
+                      strokes=strokes, trace=strokes[0])],
+                [dict(agent=0, indices=[0], bounds=item_bounds(items[0], 100, 100),
+                      strokes=strokes[:1], trace=strokes[0])]]
+        original = deepcopy(jobs)
+        (job,), (next_job,) = presentation_waves(jobs, scene)
+        assert jobs == original
+        assert job['destination'] == next_job['trace'][0]
+        assert job['strokes'][1][0] == pytest.approx((.45, .7))
+        assert job['strokes'][1][1] == pytest.approx((.45, .3))
+        overlay = MacSwarmOverlay.__new__(MacSwarmOverlay)
+        overlay.canvas, overlay.screen, overlay.rectangle = Mock(), (0, 0, 100, 100), (0, 0, 100, 100)
+        overlay.origins, overlay.positions = {0: (0, 0)}, {}
+        overlay.wave_start, overlay.wave_seconds = 0, 1
+        overlay.wave, overlay.samples = 1, {1: dict(visited=[])}
+        arrival, finish = job['timing']
+        for t in (.1, .5, .9, 1):
+            overlay.canvas.reset_mock()
+            overlay.draw_cursor(job, arrival + t*(finish-arrival))
+            if t == .5:
+                assert overlay.positions[0][0] == pytest.approx(.45)
+                assert .3 < overlay.positions[0][1] < .7
+        assert overlay.samples[1]['visited'] == [0, 1, 2]
+        # Pen lifts do not add connecting lines between disjoint contours.
+        lines = overlay.canvas.create_line.call_args_list
+        assert len(lines) == 3
+        assert lines[0].args == pytest.approx((0, 0, 20, 10))
+        assert lines[1].args == pytest.approx((45, 70, 45, 30))
+        assert lines[2].args == pytest.approx((80, 20, 90, 30))
+        assert overlay.positions[0] == pytest.approx((.9, .3))
+        overlay.draw_cursor(job, 1.5)
+        assert 0 < overlay.positions[0][0] < .9
+        assert jobs == original
+
+
+@desktop
+def test_mac_jsx_line_endings_are_lossless():
+    text = 'H₂O\rCO₂\nsecond\r\n%0D + %25'
+    with IllustratorClient() as client:
+        assert client.execute_jsx(jsx_literal(text) + ';', owned_document=False) == text
+
+
+@desktop
+@pytest.mark.parametrize('failure', ['stale', 'other', 'add', 'ambiguous'])
+def test_mac_only_replaces_identified_unreadable_new_gradients(monkeypatch, failure):
+    """Exercise the real Illustrator collection, including a preexisting palette."""
+    from uuid import uuid4
+    monkeypatch.syspath_prepend(str(ROOT / 'examples'))
+    from swarm_primitives import installation_script
+    from layout.lab import Part
+    scene = dict(width=180, height=80, items=[])
+    Part(scene['items'], 'Fixture').box('Paint', 10, 10, 40, 55, ('#FFEEDD', '#778899', '#003344'))
+    key = 'TestMacGradient' + uuid4().hex
+    script = installation_script(scene, key)
+    # Inject only into the private allocation step. Never patch the paint or commit.
+    marker = 'gradient = doc.gradients.add();'
+    assert script.count(marker) == 1
+    attempt = '$.global[scene.session_key].attempts = ($.global[scene.session_key].attempts || 0) + 1;'
+    if failure == 'add':
+        attempt += 'throw Error("1346458189 synthetic add");'
+    script = script.replace(marker, attempt + marker)
+    message = 'invalid gradient' if failure == 'other' else '1346458189 synthetic MRAP'
+    marker = 'if (gradient.gradientStops.length < 1)'
+    assert script.count(marker) == 1
+    script = script.replace(marker, 'if (!n) throw Error("' + message + '");' + marker)
+    if failure == 'ambiguous':
+        script = script.replace('if (match) throw err;', 'throw err;')
+    state = '$.global["' + key + '"]'
+    inventory = """(function(){
+        var d=app.activeDocument, a=[d.gradients.length, d.swatches.length];
+        for(var i=0;i<d.swatches.length;i++)a.push(d.swatches[i].name);
+        return a.join('|');
+    })();"""
+    with IllustratorClient() as client:
+        client.create_document(180, 80)
+        client.lock_active_document()
+        try:
+            before = client.execute_jsx(inventory).split('|')
+            client.execute_jsx(script)
+            result = client.execute_jsx(state + '.draw([0]);')
+            attempts = int(client.execute_jsx('String(' + state + '.attempts);'))
+            after = client.execute_jsx(inventory).split('|')
+            if failure == 'stale':
+                assert result.startswith('OK|1|0|') and 'Recovered unreadable Mac gradient' in result
+                assert attempts > 1
+            else:
+                assert result.startswith('ERROR|') and attempts == 1
+            # An unproven or non-MRAP allocation must be left untouched.
+            extra = 0 if failure == 'add' else 1
+            assert [int(after[i])-int(before[i]) for i in (0, 1)] == [extra, extra]
+            assert set(before[2:]) <= set(after[2:])
+        finally:
+            client.execute_jsx('delete ' + state + '; app.activeDocument.close(SaveOptions.DONOTSAVECHANGES); "closed";')
+            client.release_active_document()
+
+
+@pytest.mark.parametrize('case', ['recover', 'persistent', 'windows', 'original', 'different', 'changed', 'cancel'])
+def test_extra_mac_reads_are_bounded_and_only_for_unchanged_copies(tmp_path, monkeypatch, case):
+    from renderer.delivery_audit import DesktopProbe, file_hash
+    monkeypatch.setattr(sys, 'platform', 'win32' if case == 'windows' else 'darwin')
+    ai = tmp_path/'inspection.ai'
+    ai.write_bytes(b'original')
+    probe = DesktopProbe(ai, tmp_path, disposable=case != 'original')
+    probe.client = Mock(available=True)
+    attempts = []
+    failure = 'SCI_PATH_Fill read failure: 1346458189 (MRAP)'
+
+    def execute(action, **options):
+        attempts.append(action)
+        if action == 'close':
+            if case == 'changed' and attempts.count('close') == 2:
+                ai.write_bytes(b'other')
+            return
+        assert action == 'open' and options == {'text_styles': True}
+        if case == 'recover' and attempts.count('open') == 3:
+            return {'reopened': True}
+        raise IllustratorError('other' if case == 'different' else failure, code='ILLUSTRATOR_PARM')
+
+    probe._once = execute
+
+    def inspect():
+        return probe.run('open', expected_hash=file_hash(ai), text_styles=True,
+                         cancel=lambda: case == 'cancel' and attempts.count('close') == 2)
+
+    if case == 'recover':
+        result = inspect()
+        assert result['reopened'] and result['inspection_retry'].count(failure) == 2
+        assert attempts == ['open', 'close', 'open', 'close', 'open']
+    elif case in ('changed', 'cancel'):
+        with pytest.raises(ValueError if case == 'changed' else InterruptedError):
+            inspect()
+        assert attempts == ['open', 'close', 'open', 'close']
+    else:
+        with pytest.raises(IllustratorError):
+            inspect()
+        assert attempts == ['open', 'close'] * (3 if case == 'persistent' else 1) + ['open']

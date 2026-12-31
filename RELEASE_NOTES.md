@@ -6,7 +6,7 @@
 
 **Standalone SVG Backend** renders Artwork and FigureSpec directly from the shared scene, layout and components. No Adobe installation, Illustrator session or AI file is involved. Artwork uses the Python 3.9+ standard library. FigureSpec also needs Pydantic 1.10 or 2.x.
 
-**Adobe Illustrator Native Backend** remains the default. Keep native objects, layers, editable labels and Stroke-panel arrows. Windows uses COM and ExtendScript. macOS uses AppleScript and ExtendScript. Sequential construction, multi-cursor waves and Windows live Pen Mode remain available for presentations. A single worker creates the art during a swarm.
+**Adobe Illustrator Native Backend** remains the default. Keep native objects, layers, editable labels and Stroke-panel arrows. Windows uses COM and ExtendScript. macOS uses AppleScript and ExtendScript. Sequential construction, multi-cursor waves and live Pen Mode remain available for presentations. A single worker creates the art during a swarm.
 
 ## Three scientific drawing intents
 
@@ -30,5 +30,5 @@ For Illustrator, install the native dependencies in a dedicated virtual environm
 
 - Windows Illustrator 2022 (26.3.1) can intermittently return PARM on gradient creation. Recovery is limited to eligible private resources and empty documents. Persistent errors stop the job. Check the log and document before restarting. Text probes can reopen a verified disposable copy once.
 - SVG viewers provide fonts. Check long formulas and rotated labels in the intended viewer. Illustrator may split styled or multiline SVG labels and lose baseline shifts on import. Render native AI directly for single-frame editing.
-- Windows and WSL Ubuntu produced byte-identical SVGs for 13 reference scenes. Hosted tests cover offline code and browser rendering. They do not exercise native macOS Illustrator. Live Pen Mode requires Windows. Inkscape was not tested for this version.
+- Windows and WSL Ubuntu produced byte-identical SVGs for 13 reference scenes. Hosted tests cover offline code and browser rendering. They do not exercise native macOS Illustrator. For Mac live preview and optional recording see [Pen Mode](docs/pen_mode.md#run-on-macos). Inkscape was not tested for this version.
 - Retain the original scene and confirm scientific accuracy, permissions and applicable publication requirements before reuse.

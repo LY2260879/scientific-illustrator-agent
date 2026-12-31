@@ -606,8 +606,7 @@ def main():
         worker.join()  # Keep COM ownership alive until any in-flight operation finishes.
     report = result.get('report', {})
     report['total_seconds']=time.perf_counter()-started
-    if sys.platform == 'win32':
-        report['overlay_samples'] = overlay.samples
+    report['overlay_samples'] = overlay.samples
     report['artboard_screen_rect'] = overlay.rectangle
     (args.output_dir / 'process.json').write_text(json.dumps(report, indent=2), encoding='utf-8')
     print(f"{report.get('status', 'failed')}: {args.output_dir}", flush=True)

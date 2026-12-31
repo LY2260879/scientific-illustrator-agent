@@ -253,6 +253,8 @@ def test_mac_overlay_visibility_and_cancel(monkeypatch):
                                   'Quartz': Mock(kCGWindowListOptionOnScreenOnly=1,
                                                  kCGWindowListExcludeDesktopElements=16),
                                   'objc': Mock()}):
+        # Re-import against this test's framework doubles. patch.dict restores the cache.
+        sys.modules.pop('macos_overlay', None)
         import macos_overlay
         overlay = macos_overlay.MacSwarmOverlay.__new__(macos_overlay.MacSwarmOverlay)
         overlay.window, overlay.view, overlay.workspace = Mock(), Mock(), Mock()
@@ -295,6 +297,7 @@ def test_mac_alignment_remeasures_and_rejects_ambiguous_geometry(monkeypatch):
     monkeypatch.syspath_prepend(str(ROOT / 'examples'))
     with patch.dict(sys.modules, {'AppKit': Mock(), 'ApplicationServices': Mock(),
                                   'objc': SimpleNamespace(autorelease_pool=contextlib.nullcontext)}):
+        sys.modules.pop('macos_alignment', None)
         import macos_alignment as mac
         client = Mock()
         client.execute_jsx.return_value = '0,100,200,0|-50,125,250,-25|2'

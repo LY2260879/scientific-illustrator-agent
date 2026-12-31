@@ -159,13 +159,20 @@ def test_non_windows_prepares_but_does_not_open_com(tmp_path, monkeypatch):
     source = tmp_path / "scene.json"
     source.write_text(json.dumps(manifold()), encoding="utf8")
     args = ["swarm_draw", "--scene-json", str(source), "--output-dir"]
-    with patch.object(sys, "platform", "darwin"):
+    # Both supported desktop platforms can validate without starting a worker.
+    with patch.object(sys, "platform", "darwin"), patch.object(swarm_draw, "render") as worker:
+        monkeypatch.setattr(sys, "argv", args + [str(tmp_path / "mac"), "--validate-only"])
+        assert swarm_draw.main() == 0
+        worker.assert_not_called()
+    # Linux supports standalone SVG but has no native presentation bridge.
+    with patch.object(sys, "platform", "linux"), patch.object(swarm_draw, "render") as worker:
         monkeypatch.setattr(sys, "argv", args + [str(tmp_path / "offline"), "--validate-only"])
         assert swarm_draw.main() == 0
         monkeypatch.setattr(sys, "argv", args + [str(tmp_path / "live")])
         with pytest.raises(SystemExit) as exc:
             swarm_draw.main()
         assert exc.value.code == 2
+        worker.assert_not_called()
 
 
 def test_receipt_rejects_lost_scripts_clips_and_slots():

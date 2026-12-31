@@ -61,9 +61,19 @@ The overlay clips cursors to the artboard and masks normal windows above Illustr
 
 ### Reading the animation
 
-Native scenes use the upstream spatial wave planner, primitive traces and index batches. Each active cursor follows one representative item in its batch. The single Illustrator worker writes the whole batch. For labels the Mac cursor travels along the text direction. For an imported SVG it samples one representative contour per group using the same Bézier sampler, with a limit of 64 nodes, eight levels and 128 anchors per path. Live text and empty contours use a single sweep. `svg_contours` counts sampled groups in `process.json`. These animations leave the artwork unchanged. Use native Artwork for individual paths and labels. Inspect the exported figure for font substitution and missing glyphs. A live text frame can retain the right Unicode characters even when the font lacks a subscript glyph. Select a font that covers the text or use the existing text runs for explicit size and baseline shift. Verify the visible result and confirm that any change to a scientific label is intentional.
+Native scenes use the upstream spatial wave planner, primitive traces and index batches. Each active cursor follows the individual strokes in its batch. It lifts between disconnected paths. The single Illustrator worker writes the whole batch. For labels the Mac cursor travels along the text direction. For an imported SVG it samples one representative contour per group using the same Bézier sampler, with a limit of 64 nodes, eight levels and 128 anchors per path. Live text and empty contours use a single sweep. `svg_contours` counts sampled groups in `process.json`. These animations leave the artwork unchanged. Use native Artwork for individual paths and labels. Inspect the exported figure for font substitution and missing glyphs. A live text frame can retain the right Unicode characters even when the font lacks a subscript glyph. Select a font that covers the text or use the existing text runs for explicit size and baseline shift. Verify the visible result and confirm that any change to a scientific label is intentional.
 
 文字能读回原字符，仍有可能显示缺字。请核对上下标和希腊字母。可指定包含相应字符的字体，也可在原有文字分段中设置字号和基线偏移。调整前确认需要保留的字符和科学含义。
+
+The Mac overlay reports sampled object indices, frame counts and visible frame counts in `overlay_samples`. Fast waves or hidden windows can skip samples. Verify the actual artwork with the delivery checks below. On macOS the native renderer can replace a newly allocated gradient whose handle is already unreadable. It checks the active document, collection sizes and unique swatch identity before cleanup. A failed add or paint stops the job. Inspect recovery warnings before delivery.
+
+When a verified inspection copy returns a path read error 1346458189 (MRAP), macOS can reopen the same copy up to three times. Each retry checks cancellation and the file digest. The audit records recovered errors in `inspection_retry`. This does not replay any drawing or editing command.
+
+## Live Pen Mode
+
+For a single stylus use the [Mac Pen Mode guide](pen_mode.md#run-on-macos). Keep the canvas in front and fixed for this mode. The swarm retains automatic window tracking.
+
+多光标现在逐笔展示一批内的对象，换笔时不会在相隔的对象间画连线。`overlay_samples` 记录显示采样，切换应用或最小化时采样可能不全。原生对象以保存后的交付检查为准。Mac 在核验副本遇到路径读取错误 1346458189 时，最多重新打开三次。每次先核对副本内容，绘制和编辑操作不会重放。单手执笔请保持窗口和画布固定，详见[执笔说明](pen_mode.md#单手执笔)。
 
 ## Validation
 

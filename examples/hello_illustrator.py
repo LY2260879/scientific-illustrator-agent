@@ -26,15 +26,16 @@ def environment(root=ROOT):
     if not version or not re.search(r"^Version " + re.escape(version[1]) + r"\.", skill, re.MULTILINE):
         raise ValueError("Version mismatch between SKILL.md and pyproject.toml. Check the loaded Skill directory.")
     print(f"Skill version: {version[1]}")
+    interpreter = ".venv/bin/python" if sys.platform == "darwin" else r".\.venv\Scripts\python.exe"
     if Path(sys.prefix).resolve() != (root / ".venv").resolve():
-        print(r"Using a different environment. Recommended: .\.venv\Scripts\python.exe", file=sys.stderr)
+        print(f"Using a different environment. Recommended: {interpreter}", file=sys.stderr)
     platform_imports = ("win32com.client",) if sys.platform == "win32" else ()
     for module in platform_imports + ("pydantic", "PIL.Image", "fontTools", "shapely.geometry"):
         try:
             import_module(module)
         except (ImportError, OSError) as error:
             raise RuntimeError(f"Cannot load {module}: {error}. In the Skill root run "
-                               r".\.venv\Scripts\python.exe -m pip install -r requirements.txt") from error
+                               f"{interpreter} -m pip install -r requirements.txt") from error
     print("Runtime imports OK")
 
 
@@ -86,7 +87,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         return 0
     except Exception as error:
         if args.connect_only:
-            logging.error("Connection check failed: %s. Check the interactive Windows desktop, "
+            desktop = "macOS desktop and Automation permission" if sys.platform == "darwin" else "Windows desktop"
+            logging.error(f"Connection check failed: %s. Check the interactive {desktop}, "
                           "Illustrator activation and open dialogs. No drawing requested.", error,
                           exc_info=args.debug)
         else:

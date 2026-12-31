@@ -39,6 +39,8 @@ examples/hello_illustrator.py
 examples/lab_variants.py
 examples/macos_alignment.py
 examples/macos_overlay.py
+examples/macos_pen.py
+examples/macos_recording.py
 examples/macos_svg_traces.py
 examples/pen_live.py
 examples/pen_motion.py

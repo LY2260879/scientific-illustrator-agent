@@ -1,4 +1,4 @@
-"""Real-time Windows presentation. Only the native commit touches Illustrator artwork."""
+"""Shared live presentation and Windows desktop adapter. Only the native commit touches Illustrator artwork."""
 from __future__ import annotations
 
 from contextlib import contextmanager
@@ -117,8 +117,7 @@ def match_viewport(candidates, expected, dpi):
     return matches[0]
 
 
-def _viewport(client, owner, scene, width, dpi):
-    import win32gui as gui
+def fit_illustrator_view(client, scene, width):
     view = fit_view(scene['width'], scene['height'], width)
     raw = client.execute_jsx("""(function(size){
         var d=app.activeDocument,v=d.views[0],b=d.artboards[0].artboardRect;
@@ -133,6 +132,12 @@ def _viewport(client, owner, scene, width, dpi):
     bounds = list(map(float, bounds.split(',')))
     zoom = float(zoom)
     expected = ((bounds[2]-bounds[0])*zoom, (bounds[1]-bounds[3])*zoom)
+    return board, bounds, zoom, expected
+
+
+def _viewport(client, owner, scene, width, dpi):
+    import win32gui as gui
+    board, bounds, zoom, expected = fit_illustrator_view(client, scene, width)
     candidates = []
 
     def visit(hwnd, _):
@@ -295,9 +300,6 @@ def run_live(client, scene, plan, symbol, sprite, width, ffmpeg=None, output=Non
     time.sleep(.5)
     dpi = _dpi_info(owner, dpi_request)
     window, rect, paper, view = _viewport(client, owner, scene, width, dpi)
-    size = (rect[2]-rect[0], rect[3]-rect[1])
-    sx, sy = paper[2]/scene['width'], paper[3]/scene['height']
-
     def guard():
         if (gui.GetForegroundWindow() != owner or not gui.IsWindowVisible(window)
                 or not same_viewport(rect, gui.GetWindowRect(window))):
@@ -306,6 +308,17 @@ def run_live(client, scene, plan, symbol, sprite, width, ffmpeg=None, output=Non
                                    f'{gui.IsWindowVisible(window)}, viewport {rect} -> {gui.GetWindowRect(window)}')
         if win32api.GetAsyncKeyState(27) & 0x8001:
             raise InterruptedError('Pen Mode cancelled')
+
+    win32api.GetAsyncKeyState(27)
+    return present(client, scene, plan, symbol, sprite, width, base, rect, paper, view, dpi,
+                   guard, _surface(owner, rect), _record(ffmpeg, output, rect, guard), bool(output))
+
+
+def present(client, scene, plan, symbol, sprite, width, base, rect, paper, view, dpi,
+            guard, overlay, recording, hold):
+    """Both platforms use the same grip, motion, native commits and verified handoff."""
+    size = (rect[2]-rect[0], rect[3]-rect[1])
+    sx, sy = paper[2]/scene['width'], paper[3]/scene['height']
 
     def pixel(p):
         return (round(paper[0]+p[0]*sx), round(paper[1]+p[1]*sy))
@@ -328,11 +341,10 @@ def run_live(client, scene, plan, symbol, sprite, width, ffmpeg=None, output=Non
         if result.split('|',3)[3]:
             warnings.append(result.split('|',3)[3])
 
-    win32api.GetAsyncKeyState(27)
     if base:
         commit(base, len(base))
     guard()
-    with _surface(owner, rect) as (stage, publish), _record(ffmpeg, output, rect, guard):
+    with overlay as (stage, publish), recording:
         ink = Image.new('RGBA', size)
 
         def prepare(tip, opacity=8, lift=0.):
@@ -377,7 +389,7 @@ def run_live(client, scene, plan, symbol, sprite, width, ffmpeg=None, output=Non
             publish()
             time.sleep(1/24)
         elapsed = time.perf_counter()-start
-        if output:
+        if hold:
             for _ in range(20):
                 guard()
                 time.sleep(.05)

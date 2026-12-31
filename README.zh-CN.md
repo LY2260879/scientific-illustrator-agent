@@ -73,7 +73,7 @@ Scientific Illustrator Agent 根据参考图中各部件的科学含义、连接
 
 ### Drawing Modes（绘制模式）
 
-先按[安装说明](#安装)在 PowerShell 中设置 `$py`。以下示例可单独运行，每次请换用新的输出路径。前两种模式也支持 [macOS](docs/macos.md)。
+先按[安装说明](#安装)在 PowerShell 中设置 `$py`。以下示例可单独运行，每次请换用新的输出路径。三种模式均可在 Mac 上运行。请参阅 [Mac 安装和光标设置](docs/macos.md)及[实时执笔说明](docs/pen_mode.md#run-on-macos)。
 
 #### 常规模式 · Standard Mode
 
@@ -102,7 +102,7 @@ Scientific Illustrator Agent 根据参考图中各部件的科学含义、连接
 
 #### 单手执笔演示 · Pen Mode
 
-**Experimental / Windows Preview** · 先绘制背景，再由一只手沿轮廓逐笔描绘棱柱。Illustrator 生成可编辑的原生对象，手形和临时笔迹不写入成品。请保持画布不动。
+**实验性功能** · 先绘制背景，再由一只手沿轮廓逐笔描绘棱柱。Illustrator 生成可编辑的原生对象，手形和临时笔迹不写入成品。请保持画布不动。
 
 ```powershell
 & $py examples/draw_scene_with_pen.py examples/specs/occluded_prism.json `
@@ -110,7 +110,7 @@ Scientific Illustrator Agent 根据参考图中各部件的科学含义、连接
   --output-dir outputs/pen --seconds 12 --base-items 1 --live-only
 ```
 
-[执笔说明与实录](docs/pen_mode.md#单手执笔) · 已在 Windows 的 Illustrator 2022 实测。macOS 暂不支持实时执笔。
+[执笔说明与实录](docs/pen_mode.md#单手执笔) · 已在 Windows 的 Illustrator 2022 和 Mac 的 Illustrator 30.2.1 实测。详见 [Mac 运行方法](docs/pen_mode.md#run-on-macos)。
 
 科研图件须记录来源和 AI 参与情况，核查使用授权，并由科研人员复核内容及目标期刊政策。
 

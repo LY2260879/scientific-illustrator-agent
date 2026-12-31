@@ -73,7 +73,7 @@ Build instruments, reactors and fluid lines with reusable ports. Combine Bézier
 
 ### Drawing Modes（绘制模式）
 
-Follow the [installation steps](#installation) to set `$py` in PowerShell. Run any example on its own and choose a fresh output path each time. The first two modes also support [macOS](docs/macos.md).
+Follow the [installation steps](#installation) to set `$py` in PowerShell. Run any example on its own and choose a fresh output path each time. All three modes also run on macOS. See [Mac setup and cursor controls](docs/macos.md) and [live Pen Mode](docs/pen_mode.md#run-on-macos).
 
 #### Standard Mode
 
@@ -100,7 +100,7 @@ One worker creates native objects in batches while 2–30 colored cursors show w
 
 [Watch the SOC recording](https://github.com/user-attachments/assets/ee5a36a9-d238-44db-8cca-ce4f40893d63) · [Cursor controls](docs/swarm_demo.md) · [Windows DLL help](docs/validation.md#pywin32) · [SOC preview](examples/soc_graphical_abstract/preview.png)
 
-#### Pen Mode · Experimental / Windows Preview
+#### Pen Mode · Experimental
 
 After the background appears, a hand traces the prism one contour at a time. Illustrator creates editable objects while the hand and temporary ink stay out of the saved file. Keep the canvas still.
 
@@ -110,7 +110,7 @@ After the background appears, a hand traces the prism one contour at a time. Ill
   --output-dir outputs/pen --seconds 12 --base-items 1 --live-only
 ```
 
-[Pen Mode guide and recording](docs/pen_mode.md) · Tested with Illustrator 2022 on Windows. Live Pen Mode is unavailable on macOS.
+[Pen Mode guide and recording](docs/pen_mode.md) · Live preview tested with Illustrator 2022 on Windows and 30.2.1 on [macOS](docs/pen_mode.md#run-on-macos).
 
 For research figures, record sources and AI contributions, verify permissions and have the scientist check the content and journal policy.
 

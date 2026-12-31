@@ -82,6 +82,24 @@ def _label_sweep(job, item, width, height):
     return dict(job, trace=[[cx+s*dx/width, cy+s*dy/height] for s in (-half, half)])
 
 
+def _preview_job(job, scene):
+    """Use the native planner's individual strokes, including each label's own box."""
+    if scene is None:
+        return job
+    items, width, height = scene['items'], scene['width'], scene['height']
+    if not job.get('strokes'):
+        return _label_sweep(job, items[job['indices'][-1]], width, height)
+    from layout.artwork import item_bounds
+    strokes = []
+    for index, trace in zip(job['indices'], job['strokes']):
+        item = items[index]
+        if item['kind'] == 'text':
+            label = {'bounds': item_bounds(item, width, height)}
+            trace = _label_sweep(label, item, width, height)['trace']
+        strokes.append(trace)
+    return dict(job, strokes=strokes, trace=strokes[0])
+
+
 def presentation_waves(waves, scene):
     """Prepare marker timings and pen-up destinations without changing JSX jobs."""
     previews = []
@@ -91,12 +109,12 @@ def presentation_waves(waves, scene):
         for job in wave:
             if 'agent' not in job:  # Execution-only jobs have no presentation cursor.
                 continue
-            if scene is not None:
-                job = _label_sweep(job, scene['items'][job['indices'][-1]], scene['width'], scene['height'])
+            job = _preview_job(job, scene)
             agent, trace = job['agent'], job.get('trace')
             if trace:
                 start = trace[0]
-                length = sum(math.dist(a, b) for a, b in zip(trace, trace[1:]))
+                length = sum(math.dist(a, b) for path in job.get('strokes') or [trace]
+                             for a, b in zip(path, path[1:]))
             else:
                 box = job['bounds']
                 start = perimeter(box, 0)
@@ -108,7 +126,10 @@ def presentation_waves(waves, scene):
             jobs.append(dict(job, timing=(arrival, finish)))
             if agent in previous:
                 prior = previous[agent]
-                end = prior['trace'][-1] if prior.get('trace') else perimeter(prior['bounds'], .98)
+                if prior.get('strokes'):
+                    end = prior['strokes'][-1][-1]
+                else:
+                    end = prior['trace'][-1] if prior.get('trace') else perimeter(prior['bounds'], .98)
                 distance = math.dist(end, start)
                 prior['destination'] = start
                 prior['glide_seconds'] = .18 + .30 * distance / (.12 + distance)
@@ -250,7 +271,18 @@ class MacSwarmOverlay(SwarmOverlay):
         if phase > finish and 'destination' in job:
             t = (elapsed - finish * self.wave_seconds) / job['glide_seconds']
             glide = t*t / (1 + t*t)
-        self._draw_stroke(job, travel, stroke, glide)
+        # The shared presenter uses 20% of each stroke for travel. Map the
+        # first approach to the staggered Mac arrival, then follow every part.
+        progress = None
+        if job.get('strokes'):
+            count = len(job['strokes'])
+            part = count * stroke
+            progress = (.2 * travel + .8 * part) / count if part < 1 else stroke
+        elif 'index' in job and self.wave is not None:
+            visited = self.samples[self.wave]['visited']
+            if job['index'] not in visited:
+                visited.append(job['index'])
+        self._draw_stroke(job, travel, stroke, glide, wave_progress=progress)
 
     def draw_marker(self, worker, color, x, y, compact):
         # Keep labels on the board even when a lane reaches the bottom right.
@@ -334,6 +366,10 @@ class MacSwarmOverlay(SwarmOverlay):
                 surface = _surface(windows or [], self.illustrator_pid, self.rectangle, self.measured_window)
                 if surface and self.measured_window and _intersect(self.screen, surface[3]) != surface[3]:
                     surface = None
+            if self.jobs and self.wave is not None:
+                sample = self.samples[self.wave]
+                sample['frames'] += 1
+                sample['visible_frames'] += int(surface is not None)
             previous, self.surface = self.surface, surface
             if not surface:
                 if self.window.isVisible():

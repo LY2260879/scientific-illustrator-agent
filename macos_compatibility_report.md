@@ -1,5 +1,71 @@
 # macOS compatibility report
 
+## v0.6.0 Mac regression · 31 December 2026
+
+Base [3d20262](https://github.com/LY2260879/scientific-illustrator-agent/commit/3d2026229c3351a9766754de13cae79d4f7ec33c). Tested with a signed-in Apple M6 Mac (arm64), macOS 27.2.1, Illustrator 30.2.1 and a 1512 × 982 point primary display at 2×. The Windows desktop, Intel Mac, external displays, independent macOS full-screen Spaces, other Illustrator versions and remote CI remain unverified for this branch. The earlier matrix below applies to v0.5.0.
+
+### Scope and baseline
+
+The unmodified checkout passed 299 offline tests. Its desktop suite passed 360 and failed two. The Mac response file changed a paragraph break and a new Illustrator gradient returned an unreadable handle. Live Pen Mode also stopped at the Windows desktop check. Mac swarm previews used only the first trace from jobs with multiple strokes.
+
+- Reuse the existing motion plans, grip, ink, JSX commits and saved-copy checks. The Mac adapter supplies the AppKit surface and Accessibility geometry. Optional ScreenCaptureKit recording selects only the two expected windows and their owning processes. See [Mac installation](docs/macos.md) and [live Pen Mode](docs/pen_mode.md#run-on-macos).
+- Feed each planned stroke to the common presenter. Preserve Mac label direction, staggered arrivals, motion during commits, occlusion masks, fixed coordinates, drag calibration and tracking. Samples describe presentation frames. Saved-AI checks verify drawing completeness separately.
+- Protect carriage returns in the AppleScript response file. On Mac, probe a newly allocated gradient before setting stops. Only retire an unused, uniquely identified new swatch after checking the owning document and collection sizes. A throwing allocation or paint operation is never replayed.
+- On one water-treatment file, 29 of 30 unguarded opens of the same copy succeeded. The remaining read raised 1346458189 (MRAP) on a gradient. On Mac, a path read failure of this kind can trigger up to three reopens of a verified disposable inspection copy. Check cancellation and its digest before each retry, record recovered errors and propagate persistent failures. The guarded route passed all 30 reads of the same file. No retry was needed in this sample. Separate fault injection on a laboratory copy recovered after two forced failures and stopped at four opens on a persistent failure. Both files retained their original digests.
+- The two Mac adapters are in the release allowlist. No required dependency, minimum Python version, command flag, scene schema or projection calculation changed. The Windows adapter uses the extracted live loop. With simulated Win32 calls, both prism runs matched the original Windows path for all 801 presentation frames and every JSX payload. Repeat on a real Windows desktop before release, especially live commits and gradient handling.
+
+### Verification
+
+The full desktop run on CPython 3.14.11 passed all 380 tests and 31 subtests, including 68 desktop tests. Six upstream deprecation warnings remain in pytest and Pillow. Earlier runs exposed intermittent gradient errors, including a double read failure on two different paths in the same laboratory file. The lab fixture now declares its inspection copy explicitly, checks both file digests and retains every existing assertion.
+
+| CPython | Pillow | Shapely | PyObjC | Offline passed | Matched SVGs | Targeted suite passed |
+| --- | --- | --- | --- | ---: | ---: | ---: |
+| 3.9.6 | 11.3.0 | 2.0.7 | 11.1 | 312 | 13/13 | 47 |
+| 3.10.22 | 12.3.0 | 2.1.2 | 12.2.2 | 312 | 13/13 | 47 |
+| 3.11.18 | 13.0.0 | 2.2.0 | 13.1 | 312 | 13/13 | 47 |
+| 3.12.14 | 13.0.0 | 2.2.0 | 13.1 | 312 | 13/13 | 47 |
+| 3.13.18 | 13.0.0 | 2.2.0 | 13.1 | 312 | 13/13 | 47 |
+| 3.14.11 | 13.0.0 | 2.2.0 | 13.1 | 312 | 13/13 | 52 |
+
+Each offline run skipped the same 68 desktop cases. The targeted runs used the real Mac desktop with the bridge tests and the gradient-direction test. Only 3.14.11 ran the full desktop suite and repeated the process and private-swatch tests. Each interpreter matched 11 Artwork SVGs using only the standard library and two FigureSpec SVGs with Pydantic against the original 3.14.11 checkout. The 13 scenes were the seven backend cases, component water, projected curved arrow, manifold, bath cell, PM2.5 workflow and reference demo. All six interpreters verified the same saved water-treatment AI file, source, bindings and receipt.
+
+- **Single pen** · The native prism, live preview without FFmpeg or recording bindings, live recording with one prepainted item and the in-document replay produced identical final pixels. Each pen run reopened the saved copy with seven editable paths, passed eight occlusion checks and passed nine color probes. The live capture was a silent 1168 × 752 H.264 file with 438 frames at 30 fps. The separate 24 fps replay decoded 296 frames. Recording used optional PyObjC ScreenCaptureKit 13.1 and FFmpeg 7.1. Permission denials and Escape were simulated. Native zoom and pan interruption ran on the desktop.
+- **Sequential SVG** · The four-group demo produced five paths and two text frames. One-at-a-time drawing with a five-frame GIF, live-only batches, instant import, swarm copy and reveal all matched pixel for pixel. Both swarm routes sampled four contours.
+- **Mac windows** · Move, resize, Illustrator DESKTOP and FULLSCREEN, return to MULTIWINDOW, partial cover, switching applications, minimizing and restoring were exercised with disposable documents. Across the measured transitions the maximum artboard edge error was one logical point. A test panel obscured a 616 × 290 pixel sample without any overlay pixels entering that area. The operating system full-screen attribute was read-only. Desktop runs exercised two, four, six, eight, twelve and thirty presentation cursors. Fixed coordinates and the drag-calibration path produced identical final pixels. Calibration used synthetic drag events sent directly to the overlay on the Mac, without a physical mouse.
+- **Archived regressions** · Two private scenes with 923 and 694 drawing units passed their saved-AI checks. All 300 and 159 edit probes respectively passed and restored the target. Both native PNGs were byte-identical to the previous Mac outputs. Reference color checks remained 32/36 and 28/28. This does not establish visual identity with the source images. No private scenes or media are included.
+- **Motion** · The foreground 12-cursor run visited 923 distinct indices in 47 waves over 2,847 painted frames. During motion, no within-wave interval of at least 100 ms had all active cursors moving at most 0.5 points per frame. With the threshold raised to one point, the same measurement found five intervals totaling 0.677 s. These are program coordinates from one run. Hidden windows may skip samples.
+- **Shared backend** · Seven native preview PNGs and seven SVGs matched the unmodified checkout byte for byte. The original comparison command completed six cases before the missing source module `examples/photoreactor/check_pixels.py` stopped the seventh. An independent local run kept that special probe marked unavailable and ran the existing generic comparison for all seven. With Microsoft Edge, mean absolute RGB differences ranged from 0.029 to 2.431 on a 0–255 scale. The fraction of pixels with any channel differing by more than 32 ranged from 0.020% to 2.441%. All were within the existing thresholds. Four SOC labels exceeded their declared boxes in both checkouts. The photoreactor-specific probe remains unverified. Restore the missing module upstream and review the SOC labels separately.
+- **Archive** · Verified all 106 entries and digests in the extracted Skill. Three SVG smokes passed under a path containing Chinese characters and spaces. The extracted CLI connected to Illustrator and rendered the prism with an identical PNG and nine passing color probes. An Illustrator dialog initially triggered the viewport guard before painting. After clearing the dialog, a fresh extraction launched Illustrator over AppleScript. Live Pen Mode passed all eight occlusion and nine color checks. The saved copy reopened with seven editable paths and the preview matched the native render pixel for pixel. Rebuilding the ZIP produced the same SHA-256 digest. An isolated wheel install on Python 3.12.14 loaded the packaged JSX and produced a byte-identical water SVG.
+- **Live swarm from the extracted ZIP** · Two cursors visited all eight projected-solid objects over three waves. Thirty cursors covered all 37 water-treatment objects in one wave. Its PNG matched the six-cursor result byte for byte and all 40 edit and restore checks passed. A local grid exercised all 30 slots in each of nine waves, covering 400 objects in 817 visible frames. For each wave we matched sampled object indices to the scheduled jobs. Reopening copies of the three AI files confirmed 6 paths and 2 text frames, 29 paths and 8 text frames, and 400 paths respectively, with no raster or placed art. These counts measure presentation and saved objects separately.
+
+### Reproduction
+
+Use a clean checkout, the [Mac setup](docs/macos.md) and fresh output paths. The full suite opens Illustrator and requires an idle desktop and FFmpeg. Keep personal documents closed. The browser path must point to a Chromium-compatible executable. The comparison command still needs the source module mentioned above.
+
+```sh
+ILLUSTRATOR_INTEGRATION=0 "$py" -m pytest -q
+ILLUSTRATOR_INTEGRATION=1 "$py" -m pytest -q
+"$py" -S examples/backend_cases.py outputs/svg
+"$py" examples/backend_cases.py outputs/native --native
+"$py" examples/compare_backends.py outputs/native outputs/svg outputs/review "$SVG_TEST_BROWSER"
+"$py" tools/build_candidate.py outputs/package
+"$py" tools/check_candidate.py outputs/package
+```
+
+For the live archive checks, run these commands from the extracted Skill root. Use an absolute interpreter path and a fresh output directory outside the extraction. Close only the saved test document between runs.
+
+```sh
+"$py" examples/hello_illustrator.py --connect-only
+"$py" examples/draw_scene_with_pen.py examples/specs/occluded_prism.json --reference examples/specs/occluded_prism_reference.png --output-dir "${out:?}/pen" --seconds 6 --base-items 1 --live-only
+"$py" examples/swarm_draw.py --scene-json examples/specs/projected_solids.json --output-dir "$out/solids" --cursors 2 --duration 5 --start-delay 1
+"$py" examples/swarm_draw.py --scene-json examples/specs/component_process.json --delivery-plan docs/examples/water.plan.json --output-dir "$out/water" --cursors 30 --duration 6 --start-delay 1
+"$py" examples/verify_delivery.py check "$out/water/swarm.ai" docs/examples/water.plan.json --scene examples/specs/component_process.json
+```
+
+---
+
+## v0.5.0 · Historical results
+
 Tested on 19 December 2026 against [upstream main at 78a2564](https://github.com/LY2260879/scientific-illustrator-agent/commit/78a25649374e687a529c5c2e64fcf6b863464f3b). The published 0.5.0 archive predates these changes. Use a complete checkout and the [macOS setup and test instructions](docs/macos.md).
 
 ## What changed

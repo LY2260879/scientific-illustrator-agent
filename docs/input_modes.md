@@ -10,7 +10,7 @@
 | 仪器、曲线、投影、局部渐变和遮挡 | [Artwork](../examples/render_artwork.py) | 先列科学部件与编辑需求，复用[组件、投影和端口](artwork_geometry.md)。在原始场景修改参数，再生成新文件 |
 | 独立生成 SVG | [双后端说明](svg_backend.md) | 在前两种输入上指定 `--backend svg` 或新的 `.svg` 路径。无需 Illustrator，保留源文件供改稿。 |
 | 已有矢量 SVG | [即时或逐元素导入](progressive_svg.md) | 仅支持规定子集，按[声明和几何证据](semantic_geometry.md)处理碎边。保护引线和有意义的独立标记 |
-| 需要展示过程 | [多鼠标](swarm_demo.md) 或 [单手执笔](pen_mode.md) | 多光标适用于原生场景和支持的 SVG。实时单手执笔仅限 Windows 上的 Artwork，现场展示无需 FFmpeg，录屏或合成回放需要 FFmpeg |
+| 需要展示过程 | [多鼠标](swarm_demo.md) 或 [单手执笔](pen_mode.md) | 多光标适用于原生场景和支持的 SVG。Windows 和 macOS 均可实时演示 Artwork 执笔，现场展示无需 FFmpeg，录制或合成回放需要 FFmpeg。Mac 实录另需[录制权限和组件](pen_mode.md#run-on-macos) |
 | 投稿、披露或复用 | [科研绘图诚信与期刊 AI 政策](journal_ai_policies.md) | 根据用途只核查适用的授权、披露或期刊要求，独立记录 |
 | 正式文件交付 | [统一验收](delivery_audit.md) | 绘制前选能力和编辑单元，预检计划。保存后重开副本，核对原始资料和回执。普通预览不等于验收 |
 

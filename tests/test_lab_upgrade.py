@@ -100,15 +100,19 @@ def test_reproducible_build_and_swarm(tmp_path):
 def test_reopened_lab_art(tmp_path):
     from render_artwork import render_artwork
     from renderer.delivery_audit import DesktopProbe
+    from renderer.delivery_evidence import file_hash
 
     ai = tmp_path / "bath.ai"
     render_artwork(bath_cell(), ai, close_after_render=True)
     copy = tmp_path / "copy.ai"
+    digest = file_hash(ai)
     shutil.copyfile(ai, copy)
-    probe = DesktopProbe(copy, tmp_path)
+    # Use the same verified inspection copy contract as the delivery audit.
+    assert file_hash(copy) == digest
+    probe = DesktopProbe(copy, tmp_path, disposable=True)
     with probe.client:
         try:
-            doc = probe.run("open")
+            doc = probe.run("open", expected_hash=digest)
             rows = doc["rows"]
             assert not doc["empty_layers"] and not doc["raster"] and not doc["placed"]
             assert sum(bool(row.get("clipped")) for row in rows) == 1
@@ -119,6 +123,7 @@ def test_reopened_lab_art(tmp_path):
             assert all(r[1] < 0 for r in frame["scripted"])
         finally:
             probe.run("close")
+    assert file_hash(ai) == file_hash(copy) == digest
 
 
 def test_nested_conflicting_occlusion():

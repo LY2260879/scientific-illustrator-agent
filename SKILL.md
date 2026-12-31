@@ -76,7 +76,7 @@ For bilingual figures choose an installed font with the required glyphs. Specify
 
 Create one editable TextFrame per semantic label. For a label such as `Recycled\nnutrients`, supply the complete string in one field. Keep independent labels separate. Specify paragraph leading and alignment when matching a reference. Confirm that all lines survive save and reopen in one frame, with the original font and placement. For SVG, encode supported lines in one authored `<text>` and keep independent `<text>` elements separate. See [the 3D and text contract](docs/artwork_geometry.md).
 
-## Pen Mode · Experimental / Windows Preview
+## Pen Mode · Experimental
 
 Use [Pen Mode](docs/pen_mode.md) for an explicitly requested single-hand Artwork demonstration. Keep standard rendering and [delivery verification](docs/delivery_audit.md) as the default. The pen script has no `--delivery-plan` option.
 
@@ -84,8 +84,8 @@ Use [Pen Mode](docs/pen_mode.md) for an explicitly requested single-hand Artwork
 python examples/draw_scene_with_pen.py examples/specs/occluded_prism.json --reference examples/specs/occluded_prism_reference.png --output-dir outputs/pen --seconds 12 --base-items 1 --live-only
 ```
 
-- On an interactive Windows desktop, keep the new document in front and the view fixed. `--live-only` displays a separate hand and temporary ink while Illustrator creates the actual objects. Inspect `drawing.ai`, `final.png` and `process.json`.
-- Only when a recording is requested, clear sensitive windows and notifications and replace `--live-only` with `--record-live`. FFmpeg captures the visible viewport into `live-pen.mp4`. Neither live option supports macOS.
+- On an interactive Windows or [Mac desktop](docs/pen_mode.md#run-on-macos), keep the new document in front and the view fixed. `--live-only` displays a separate hand and temporary ink while Illustrator creates the actual objects. Inspect `drawing.ai`, `final.png` and `process.json`.
+- Only when a recording is requested, clear sensitive windows and notifications and replace `--live-only` with `--record-live`. Both platforms use FFmpeg for the silent `live-pen.mp4`. Mac preview needs Accessibility. Mac recording adds macOS 15+, Screen Recording permission and pyobjc-framework-ScreenCaptureKit. Stop if permission is denied.
 - For a **composited replay**, omit the live flags, `--base-items` and `--hand-scale`. This temporarily places a hand in Illustrator and removes it before saving. FFmpeg assembles `single-pen.mp4` from stage exports and motion data. Label it as a replay.
 
 Preserve sources and permissions, record actual AI contributions and ask the scientist to verify scientific claims and the applicable journal policy. Native objects and demonstrations do not establish authorship or compliance.

@@ -5,6 +5,7 @@ import shutil
 import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from urllib.parse import unquote
 from uuid import uuid4
 
 from .com_client import IllustratorError, jsx_literal
@@ -32,7 +33,10 @@ _PROGRAM = r"""
                       app.activeDocument !== $.global[key])) {
             response = "changed\n";
         } else {
-            response = "ok\n" + String(eval(source));
+            // File.write normalizes line endings on Mac. Protect Illustrator
+            // paragraph breaks (CR) before writing a multiline result.
+            response = String(eval(source));
+            response = response.indexOf("\r") < 0 ? "ok\n" + response : "encoded\n" + encodeURIComponent(response);
         }
     } catch (e) {
         response = "error\n" + e.number + "\n" + e.message + " (JSX line " + e.line + ")";
@@ -71,6 +75,8 @@ def _decode(response):
     status, sep, data = response.partition('\n')
     if sep and status == 'ok':
         return data
+    if sep and status == 'encoded':
+        return unquote(data, errors='strict')
     if status == 'changed':
         raise IllustratorError('The active Illustrator document changed. Drawing stopped.',
                                code='ILLUSTRATOR_DOCUMENT_CHANGED')
